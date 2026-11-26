@@ -309,6 +309,35 @@ class TriageFlowTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(caught.exception.status, 502)
         self.assertEqual(caught.exception.code, "assessment_rejected")
 
+    def test_oversized_file_context_is_omitted_explicitly_without_aborting_commit(self):
+        # Simula um commit que altera um lockfile gigante junto com CSS real.
+        self.write("uv.lock", "".join(f"pkg-{i} = '1.0.{i}'\n" for i in range(400)))
+        self.write("extra.css", "@media (min-width: 768px) { .card { display: grid; } }\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "Update lockfile and responsive card")
+        head = self.git("rev-parse", "HEAD")
+
+        bundle = collect_bundle(
+            self.reader,
+            "local:fixture",
+            [self.email],
+            "HEAD",
+            50,
+            CollectionLimits(max_context_chars=500),
+            enforce_input_limit=False,
+        )
+        entries = bundle["artifacts"]["contribution-context.json"]["entries"]
+        lock_entry = next(
+            e for e in entries if e["commit"] == head and e["path"] == "uv.lock"
+        )
+        css_entry = next(
+            e for e in entries if e["commit"] == head and e["path"] == "extra.css"
+        )
+        self.assertEqual(lock_entry["snippets"], [])
+        self.assertEqual(lock_entry["omitted_reason"], "context_limit")
+        self.assertTrue(css_entry["snippets"])
+        self.assertNotIn("omitted_reason", css_entry)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -190,13 +190,22 @@ def collect_change(
                 }
                 for start, end in windows
             ]
-            if sum(len(item["text"]) for item in snippets) > limits.max_context_chars:
-                raise AnalysisError(
-                    "context_limit",
-                    "Required contribution context exceeds the limit",
-                    413,
-                )
             entry = snapshots[side][path]
+            if sum(len(item["text"]) for item in snippets) > limits.max_context_chars:
+                # Omite explicitamente o snippet excedente sem descartar o commit nem truncar linhas.
+                context.append(
+                    {
+                        "commit": commit,
+                        "path": path,
+                        "side": side,
+                        "snapshot": parents[0] if side == "before" else commit,
+                        "blob": entry.oid,
+                        "snippets": [],
+                        "omitted_reason": "context_limit",
+                        "role": "context_only",
+                    }
+                )
+                continue
             context.append(
                 {
                     "commit": commit,
