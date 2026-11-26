@@ -21,6 +21,12 @@ from .contracts import (
     validate_report,
 )
 from .repository import AnalysisError, open_repository
+from .triage import (
+    build_triage_index,
+    filter_bundle_for_assessment,
+    parse_triage_selection,
+    prepare_triage_request,
+)
 
 DEFAULT_CATALOG = Path(__file__).parent / "data" / "roadmap-starter.json"
 PROMPT_VERSION = "repository-artifacts-v2"
@@ -450,6 +456,50 @@ def validate_repository_assessment(
     return report
 
 
+def _prepare_focused_assessment(
+    bundle: dict,
+    selected_pairs: list[tuple[str, str]],
+    selected_manifests: list[str],
+    catalog: dict,
+    max_input_chars: int,
+    *,
+    skill: str | None = None,
+    allowed_skill_ids: list[str] | None = None,
+    tree: dict | None = None,
+) -> tuple[dict, list[tuple[str, str]], list[str], int]:
+    """Fit selected triage items into max_input_chars in priority order."""
+    # Tenta primeiro manter todos os itens + manifests; se estourar o orçamento,
+    # remove manifests e depois descarta os itens menos prioritários.
+    candidates: list[tuple[list[tuple[str, str]], list[str]]] = [
+        (selected_pairs, selected_manifests)
+    ]
+    if selected_manifests:
+        candidates.append((selected_pairs, []))
+    for size in range(len(selected_pairs) - 1, 0, -1):
+        candidates.append((selected_pairs[:size], []))
+
+    for pairs, manifests in candidates:
+        focused = filter_bundle_for_assessment(bundle, pairs, manifests)
+        try:
+            prepared = prepare_repository_analysis(
+                focused,
+                catalog,
+                max_input_chars,
+                skill=skill,
+                allowed_skill_ids=allowed_skill_ids,
+                tree=tree,
+            )
+            return prepared, pairs, manifests, len(selected_pairs) - len(pairs)
+        except AnalysisError as exc:
+            if exc.code != "input_limit":
+                raise
+    raise AnalysisError(
+        "input_limit",
+        "Selected triage contributions exceed the input limit; nothing was sent",
+        413,
+    )
+
+
 def analyze_repository(
     request: RepositoryAnalysisRequest,
     settings: ServiceSettings,
@@ -473,19 +523,49 @@ def analyze_repository(
             settings.limits,
             cloc_executable=settings.cloc_executable,
             workspace=workspace,
+            enforce_input_limit=False,
         )
-        prepared = prepare_repository_analysis(
-            bundle,
-            catalog,
-            settings.limits.max_input_chars,
-            skill=request.skill,
-            allowed_skill_ids=allowed_skill_ids,
-            tree=tree,
-        )
+        triage_used = False
+        triage_prepared = None
+        try:
+            prepared = prepare_repository_analysis(
+                bundle,
+                catalog,
+                settings.limits.max_input_chars,
+                skill=request.skill,
+                allowed_skill_ids=allowed_skill_ids,
+                tree=tree,
+            )
+        except AnalysisError as exc:
+            if exc.code != "input_limit":
+                raise
+            # Pacote completo excede o limite: ativa o fluxo em dois estágios (triagem -> avaliação).
+            triage_used = True
+            index = build_triage_index(bundle)
+            triage_prepared = prepare_triage_request(
+                index,
+                catalog,
+                settings.limits.max_input_chars,
+                skill=request.skill,
+                allowed_skill_ids=allowed_skill_ids,
+                tree=tree,
+            )
+            prepared = triage_prepared
+
         if request.dry_run:
             return {"status": "preview", "bundle": bundle, "prepared": prepared}
-        if not prepared["commits"]:
-            report = {**prepared["report_context"], "assessments": []}
+
+        if not bundle["artifacts"]["git-diff.json"]["commits"]:
+            manifest = bundle["manifest"]
+            report_context = {
+                "schema_version": 2,
+                "catalog": catalog_identity(catalog),
+                "repository": manifest["repository"],
+                "user": manifest["user"],
+                "reference": manifest["reference"],
+                "selection": manifest["selection"],
+            }
+            report = {**report_context, "assessments": []}
             validate_report(report, catalog)
             return {
                 "status": "no_eligible_contributions",
@@ -495,17 +575,95 @@ def analyze_repository(
                     "reason": "No eligible commits in the requested scope",
                     "human_review_required": True,
                     "git_evidence_verified": True,
-                    "bundle_sha256": prepared["bundle_sha256"],
+                    "bundle_sha256": digest(bundle),
                     "report_sha256": digest(report),
                     "artifact_sha256": bundle["manifest"]["artifact_sha256"],
-                    "prompt_version": PROMPT_VERSION,
+                    "prompt_version": prepared["prompt_version"],
                     "input_sha256": prepared["input_sha256"],
                 },
             }
+
         if provider is None:
             from .deepseek_provider import assess
 
             provider = assess
+
+        triage_meta = None
+        if triage_used:
+            try:
+                triage_output, triage_run = provider(
+                    triage_prepared,
+                    settings.model,
+                    max_output_tokens=min(settings.max_output_tokens, 2_000),
+                )
+                selected_pairs, selected_manifests, ignored_invalid = (
+                    parse_triage_selection(triage_output, bundle)
+                )
+            except ValidationError as exc:
+                raise AnalysisError(
+                    "assessment_rejected",
+                    "Provider triage failed or returned an invalid selection",
+                    502,
+                ) from exc
+
+            if not selected_pairs:
+                manifest = bundle["manifest"]
+                report = {
+                    "schema_version": 2,
+                    "catalog": catalog_identity(catalog),
+                    "repository": manifest["repository"],
+                    "user": manifest["user"],
+                    "reference": manifest["reference"],
+                    "selection": manifest["selection"],
+                    "assessments": [],
+                }
+                validate_report(report, catalog)
+                return {
+                    "status": "completed",
+                    "report": report,
+                    "run": {
+                        "provider": triage_run.get("provider"),
+                        "git_evidence_verified": True,
+                        "human_review_required": True,
+                        "bundle_sha256": digest(bundle),
+                        "artifact_sha256": bundle["manifest"]["artifact_sha256"],
+                        "report_sha256": digest(report),
+                        "prompt_version": triage_prepared["prompt_version"],
+                        "input_sha256": triage_prepared["input_sha256"],
+                        "triage": {
+                            "used": True,
+                            "selected_files": [],
+                            "selected_manifests": [],
+                            "dropped_by_budget": 0,
+                            "ignored_invalid": ignored_invalid,
+                            "provider_run": triage_run,
+                        },
+                    },
+                }
+
+            prepared, kept_pairs, kept_manifests, dropped_count = (
+                _prepare_focused_assessment(
+                    bundle,
+                    selected_pairs,
+                    selected_manifests,
+                    catalog,
+                    settings.limits.max_input_chars,
+                    skill=request.skill,
+                    allowed_skill_ids=allowed_skill_ids,
+                    tree=tree,
+                )
+            )
+            triage_meta = {
+                "used": True,
+                "selected_files": [
+                    {"commit": commit, "path": path} for commit, path in kept_pairs
+                ],
+                "selected_manifests": kept_manifests,
+                "dropped_by_budget": dropped_count,
+                "ignored_invalid": ignored_invalid,
+                "provider_run": triage_run,
+            }
+
         try:
             output, run = provider(
                 prepared, settings.model, max_output_tokens=settings.max_output_tokens
@@ -519,18 +677,21 @@ def analyze_repository(
                 "Provider assessment failed or did not pass evidence validation",
                 502,
             ) from exc
+        run_payload = {
+            **run,
+            "git_evidence_verified": True,
+            "human_review_required": True,
+            "bundle_sha256": digest(bundle),
+            "artifact_sha256": bundle["manifest"]["artifact_sha256"],
+            "assessment_sha256": digest(output),
+            "report_sha256": digest(report),
+            "prompt_version": PROMPT_VERSION,
+            "input_sha256": prepared["input_sha256"],
+        }
+        if triage_meta is not None:
+            run_payload["triage"] = triage_meta
         return {
             "status": "completed",
             "report": report,
-            "run": {
-                **run,
-                "git_evidence_verified": True,
-                "human_review_required": True,
-                "bundle_sha256": prepared["bundle_sha256"],
-                "artifact_sha256": bundle["manifest"]["artifact_sha256"],
-                "assessment_sha256": digest(output),
-                "report_sha256": digest(report),
-                "prompt_version": PROMPT_VERSION,
-                "input_sha256": prepared["input_sha256"],
-            },
+            "run": run_payload,
         }
