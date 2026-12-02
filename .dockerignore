@@ -1,0 +1,27 @@
+# Git & editor files
+.git
+.gitignore
+.gitmodules
+.ruff_cache
+__pycache__
+*.py[oc]
+
+# Local environments & secrets
+.venv
+.env
+.env.*
+!.env.example
+
+# Frontend artifacts (built inside Docker Stage 1)
+web/node_modules
+web/dist
+
+# Non-runtime directories & large local assets
+reports
+developer-roadmap
+AI-Output-Validation
+docs
+tests
+examples
+demo_tui.py
+rust-assessment*.json

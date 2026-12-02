@@ -1,0 +1,21 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      EXTRACT_REMOTE_HOSTS: ${EXTRACT_REMOTE_HOSTS:-github.com,gitlab.com}
+      EXTRACT_ANALYSIS_MODE: ${EXTRACT_ANALYSIS_MODE:-agent}
+      EXTRACT_AGENT_MAX_TURNS: ${EXTRACT_AGENT_MAX_TURNS:-16}
+      # Para repositórios locais no Docker, monte sua pasta abaixo em /repos:ro
+      # e defina EXTRACT_LOCAL_REPOSITORIES apontando para /repos/<nome>.
+    tmpfs:
+      - /tmp:size=1G
+    # volumes:
+    #   - ~/src:/repos:ro
+    restart: unless-stopped
