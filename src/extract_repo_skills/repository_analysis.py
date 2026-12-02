@@ -97,10 +97,10 @@ class RepositoryAnalysisRequest:
                 "invalid_request", "mode must be 'artifacts' or 'agent'"
             )
         if self.max_turns is not None and (
-            type(self.max_turns) is not int or not 1 <= self.max_turns <= 20
+            type(self.max_turns) is not int or not 1 <= self.max_turns <= 32
         ):
             raise AnalysisError(
-                "invalid_request", "max_turns must be an integer between 1 and 20"
+                "invalid_request", "max_turns must be an integer between 1 and 32"
             )
 
     @classmethod

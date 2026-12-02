@@ -32,7 +32,7 @@ class AnalysisRequest(BaseModel):
     max_commits: int = Field(default=50, ge=1, le=100)
     dry_run: bool = False
     mode: Literal["artifacts", "agent"] | None = None
-    max_turns: int | None = Field(default=None, ge=1, le=20)
+    max_turns: int | None = Field(default=None, ge=1, le=32)
 
     @model_validator(mode="after")
     def check_git_request(self):

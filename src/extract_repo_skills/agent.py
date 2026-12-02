@@ -13,7 +13,7 @@ from .contracts import ValidationError, parse_json
 from .repository import AnalysisError
 
 AGENT_PROMPT_VERSION = "repository-agent-v1"
-DEFAULT_AGENT_MAX_TURNS = 8
+DEFAULT_AGENT_MAX_TURNS = 16
 DEFAULT_MAX_TOOL_CALLS_PER_TURN = 8
 
 AGENT_SYSTEM_INSTRUCTIONS = (
