@@ -622,18 +622,24 @@ class AgentGitToolbox:
             self.validation_retries += 1
             return {"accepted": False, "error": "assessments must be a JSON array"}
 
-        # Verifica skill_id permitido antes da validação completa do relatório.
+        # Verifica todos os skill_ids inválidos de uma vez.
+        skill_errors = []
         for idx, item in enumerate(assessments):
             if not isinstance(item, dict):
                 self.validation_retries += 1
                 return {"accepted": False, "error": f"assessments[{idx}] must be an object"}
             skill_id = item.get("skill_id")
             if skill_id is not None and skill_id not in self.allowed_skill_ids:
-                self.validation_retries += 1
-                return {
-                    "accepted": False,
-                    "error": f"assessments[{idx}].skill_id '{skill_id}' is not in the target catalog",
-                }
+                skill_errors.append(
+                    f"assessments[{idx}].skill_id '{skill_id}' is not in the target catalog"
+                )
+        if skill_errors:
+            self.validation_retries += 1
+            return {
+                "accepted": False,
+                "error": f"{len(skill_errors)} invalid skill_id(s); fix all and resubmit",
+                "errors": skill_errors,
+            }
 
         report = {**self.report_context, "assessments": assessments}
         try:
@@ -643,6 +649,7 @@ class AgentGitToolbox:
             return {"accepted": False, "error": str(exc)}
 
         checked = 0
+        citation_errors = []
         for idx, assessment in enumerate(report["assessments"]):
             for ev_idx, evidence in enumerate(assessment["evidence"]):
                 commit = evidence["commit"]
@@ -653,28 +660,47 @@ class AgentGitToolbox:
                 try:
                     diff_rec = self._load_file_diff(commit, path)
                 except (ValidationError, AnalysisError) as exc:
-                    self.validation_retries += 1
-                    return {
-                        "accepted": False,
-                        "error": f"assessments[{idx}].evidence[{ev_idx}]: {exc}",
-                    }
+                    citation_errors.append(
+                        {
+                            "location": f"assessments[{idx}].evidence[{ev_idx}]",
+                            "error": str(exc),
+                        }
+                    )
+                    continue
                 ranges = diff_rec["changed_lines"].get(side, [])
                 if not any(s <= start_line <= end_line <= e for s, e in ranges):
-                    self.validation_retries += 1
-                    return {
-                        "accepted": False,
-                        "error": (
-                            f"assessments[{idx}].evidence[{ev_idx}]: lines {start_line}-{end_line} "
-                            f"on side '{side}' of '{path}' in {commit[:10]} are not within changed lines"
-                        ),
-                        "hint": {
-                            "commit": commit,
-                            "path": path,
-                            "side": side,
-                            "valid_changed_lines": diff_rec["changed_lines"],
-                        },
-                    }
+                    citation_errors.append(
+                        {
+                            "location": f"assessments[{idx}].evidence[{ev_idx}]",
+                            "error": (
+                                f"lines {start_line}-{end_line} on side '{side}' of '{path}' "
+                                f"in {commit[:10]} are not within changed lines"
+                            ),
+                            "hint": {
+                                "commit": commit,
+                                "path": path,
+                                "side": side,
+                                "valid_changed_lines": diff_rec["changed_lines"],
+                            },
+                        }
+                    )
+                    continue
                 checked += 1
+
+        if citation_errors:
+            self.validation_retries += 1
+            response: dict = {
+                "accepted": False,
+                "error": (
+                    f"{len(citation_errors)} citation(s) failed Git line verification; "
+                    "fix all listed items using valid_changed_lines and resubmit"
+                ),
+                "errors": citation_errors,
+            }
+            first_hint = next((e["hint"] for e in citation_errors if "hint" in e), None)
+            if first_hint is not None:
+                response["hint"] = first_hint
+            return response
 
         self.accepted_report = report
         self.accepted_output = {"assessments": assessments}

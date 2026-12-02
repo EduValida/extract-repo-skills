@@ -167,6 +167,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
             last_tool_msg = json.loads(messages[-1]["content"])
             self.assertFalse(last_tool_msg["accepted"])
             self.assertIn("valid_changed_lines", last_tool_msg["hint"])
+            self.assertEqual(len(last_tool_msg["errors"]), 1)
             return (
                 {
                     "role": "assistant",
@@ -228,6 +229,43 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
             )
         self.assertEqual(caught.exception.status, 502)
         self.assertEqual(caught.exception.code, "assessment_rejected")
+
+    def test_submit_assessments_reports_all_citation_errors_in_one_pass(self):
+        toolbox = AgentGitToolbox(
+            self.reader,
+            "local:fixture",
+            [self.email],
+            "HEAD",
+            50,
+            CollectionLimits(),
+            self.catalog,
+        )
+        bad_two = [
+            {
+                **self.report["assessments"][0],
+                "evidence": [
+                    {
+                        "commit": self.commit,
+                        "path": "style.css",
+                        "side": "after",
+                        "start_line": 1,
+                        "end_line": 1,
+                    },
+                    {
+                        "commit": self.commit,
+                        "path": "style.css",
+                        "side": "after",
+                        "start_line": 2,
+                        "end_line": 2,
+                    },
+                ],
+            }
+        ]
+        res, ok = toolbox.execute("submit_assessments", {"assessments": bad_two})
+        self.assertFalse(ok)
+        self.assertEqual(len(res["errors"]), 2)
+        self.assertIn("valid_changed_lines", res["errors"][0]["hint"])
+        self.assertIn("valid_changed_lines", res["errors"][1]["hint"])
 
     def test_agent_dry_run_and_no_eligible_commits_skip_llm(self):
         chat_fn = Mock()

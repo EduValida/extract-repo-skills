@@ -160,8 +160,18 @@ def run_agent_analysis(
     tool_audit: list[dict] = []
 
     for turn in range(1, max_turns + 1):
-        # Na última rodada, avisa explicitamente para chamar submit_assessments agora.
-        if turn == max_turns and turn > 1:
+        # Na penúltima rodada, orienta a submeter logo para preservar 1 turno de correção se preciso.
+        if turn == max_turns - 1 and max_turns >= 3:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "You have 2 turns remaining. Stop inspecting new files and call "
+                        "`submit_assessments` now so 1 turn remains if any citation needs correction."
+                    ),
+                }
+            )
+        elif turn == max_turns and turn > 1:
             messages.append(
                 {
                     "role": "user",
