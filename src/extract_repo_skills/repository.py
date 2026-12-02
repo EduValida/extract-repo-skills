@@ -35,9 +35,19 @@ class GitRepositoryReader(Protocol):
     def resolve(self, revision: str) -> str: ...
     def metadata(self, commit: str) -> dict: ...
     def history(self, commit: str, limit: int) -> list[dict]: ...
+    def author_history(
+        self, commit: str, emails: list[str], *, max_scan: int = 100_000
+    ) -> tuple[int, list[dict]]: ...
     def entries(self, commit: str, limit: int) -> list[TreeEntry]: ...
+    def tree_entry(self, commit: str, path: str) -> TreeEntry | None: ...
+    def list_tree_paths(
+        self, commit: str, *, prefix: str = "", limit: int = 200
+    ) -> tuple[list[str], bool]: ...
     def blob(self, entry: TreeEntry, max_bytes: int) -> bytes: ...
     def diff(self, commit: str, parents: list[str], context: int) -> str: ...
+    def diff_file(
+        self, commit: str, parents: list[str], path: str, context: int
+    ) -> str: ...
     def changed_paths(self, commit: str, parents: list[str]) -> list[str]: ...
 
 
@@ -171,6 +181,45 @@ class Pygit2Reader:
             ) from exc
         return result
 
+    def author_history(
+        self, commit: str, emails: list[str], *, max_scan: int = 100_000
+    ) -> tuple[int, list[dict]]:
+        """Walk reachable history filtering by exact author email without loading other messages."""
+        email_set = set(emails)
+        reachable = 0
+        matching = []
+        try:
+            for item in self.repo.walk(
+                self.repo[commit].id, pygit2.enums.SortMode.TOPOLOGICAL
+            ):
+                if reachable >= max_scan:
+                    raise AnalysisError(
+                        "history_limit",
+                        f"Reachable history exceeds {max_scan} commits",
+                        413,
+                    )
+                reachable += 1
+                if item.author.email in email_set:
+                    matching.append(
+                        {
+                            "commit": str(item.id),
+                            "parents": [str(oid) for oid in item.parent_ids],
+                            "author": {
+                                "name": item.author.name,
+                                "email": item.author.email,
+                                "timestamp": item.author.time,
+                                "offset_minutes": item.author.offset,
+                            },
+                            "message": item.message,
+                        }
+                    )
+        except (KeyError, pygit2.GitError) as exc:
+            raise AnalysisError(
+                "incomplete_history", "Some required Git objects are unavailable"
+            ) from exc
+        matching.sort(key=lambda entry: (-entry["author"]["timestamp"], entry["commit"]))
+        return reachable, matching
+
     def entries(self, commit: str, limit: int) -> list[TreeEntry]:
         result = []
 
@@ -193,6 +242,59 @@ class Pygit2Reader:
 
         visit(self.repo[commit].peel(pygit2.Commit).tree)
         return sorted(result, key=lambda entry: entry.path)
+
+    def tree_entry(self, commit: str, path: str) -> TreeEntry | None:
+        """Look up a single path inside a commit tree without traversing the full snapshot."""
+        tree = self.repo[commit].peel(pygit2.Commit).tree
+        try:
+            item = tree[path]
+        except KeyError:
+            return None
+        if item.type == pygit2.enums.ObjectType.TREE:
+            return None
+        size = (
+            self.repo[item.id].size
+            if item.type == pygit2.enums.ObjectType.BLOB
+            else 0
+        )
+        return TreeEntry(path, str(item.id), item.filemode, size)
+
+    def list_tree_paths(
+        self, commit: str, *, prefix: str = "", limit: int = 200
+    ) -> tuple[list[str], bool]:
+        """List repository paths under an optional prefix, stopping early at limit."""
+        normalized = prefix.strip("/")
+        tree = self.repo[commit].peel(pygit2.Commit).tree
+        base_prefix = ""
+        if normalized:
+            try:
+                node = tree[normalized]
+            except KeyError:
+                return [], False
+            if node.type != pygit2.enums.ObjectType.TREE:
+                return [normalized], False
+            tree = self.repo[node.id]
+            base_prefix = normalized + "/"
+
+        paths: list[str] = []
+        truncated = False
+
+        def visit(current_tree, current_prefix: str):
+            nonlocal truncated
+            for item in current_tree:
+                if truncated:
+                    return
+                full_path = current_prefix + item.name
+                if item.type == pygit2.enums.ObjectType.TREE:
+                    visit(self.repo[item.id], full_path + "/")
+                else:
+                    if len(paths) >= limit:
+                        truncated = True
+                        return
+                    paths.append(full_path)
+
+        visit(tree, base_prefix)
+        return sorted(paths), truncated
 
     def blob(self, entry: TreeEntry, max_bytes: int) -> bytes:
         if entry.mode not in (0o100644, 0o100755):
@@ -227,6 +329,41 @@ class Pygit2Reader:
                 f"--unified={context}",
                 commit,
                 "--",
+            ]
+        try:
+            return git_command(self.path, *args).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise AnalysisError(
+                "unsupported_encoding", "Diff is not UTF-8 text"
+            ) from exc
+
+    def diff_file(
+        self, commit: str, parents: list[str], path: str, context: int
+    ) -> str:
+        """Compute the controlled C Git diff for a single path only."""
+        if parents:
+            args = [
+                "diff",
+                *DIFF_OPTIONS,
+                "-p",
+                f"--unified={context}",
+                parents[0],
+                commit,
+                "--",
+                path,
+            ]
+        else:
+            args = [
+                "diff-tree",
+                "--root",
+                "--no-commit-id",
+                "-r",
+                *DIFF_OPTIONS,
+                "-p",
+                f"--unified={context}",
+                commit,
+                "--",
+                path,
             ]
         try:
             return git_command(self.path, *args).decode("utf-8")
