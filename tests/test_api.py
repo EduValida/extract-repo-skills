@@ -27,6 +27,7 @@ class ApiTests(GitRepositoryFixture, unittest.TestCase):
         self.settings = ServiceSettings(
             local_repositories={"fixture": str(self.repo)},
             catalog_path=str(CATALOG_PATH),
+            analysis_mode="artifacts",
         )
         self.body = {
             "repository": "local:fixture",
@@ -220,6 +221,7 @@ class ApiTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(
             settings.allowed_remote_hosts, ("git.example.org", "gitlab.example.org")
         )
+        self.assertEqual(settings.analysis_mode, "agent")
 
     def test_metadata_lists_safe_aliases_and_skills_without_filesystem_paths(self):
         with self.client() as client:

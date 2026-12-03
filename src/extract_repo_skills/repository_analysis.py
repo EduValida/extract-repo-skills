@@ -148,7 +148,7 @@ class ServiceSettings:
     timeout_seconds: int = 120
     max_concurrency: int = 2
     cloc_executable: str = "cloc"
-    analysis_mode: str = "artifacts"
+    analysis_mode: str = "agent"
     agent_max_turns: int = DEFAULT_AGENT_MAX_TURNS
     limits: CollectionLimits = field(default_factory=CollectionLimits)
 
@@ -205,7 +205,7 @@ class ServiceSettings:
             timeout_seconds=int(os.getenv("EXTRACT_TIMEOUT_SECONDS", "120")),
             max_concurrency=int(os.getenv("EXTRACT_MAX_CONCURRENCY", "2")),
             cloc_executable=os.getenv("EXTRACT_CLOC_EXECUTABLE", "cloc"),
-            analysis_mode=os.getenv("EXTRACT_ANALYSIS_MODE", "artifacts").strip().lower(),
+            analysis_mode=os.getenv("EXTRACT_ANALYSIS_MODE", "agent").strip().lower(),
             agent_max_turns=int(
                 os.getenv("EXTRACT_AGENT_MAX_TURNS", str(DEFAULT_AGENT_MAX_TURNS))
             ),

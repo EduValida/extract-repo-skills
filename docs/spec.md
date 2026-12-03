@@ -82,7 +82,7 @@ Strict Pydantic schema (`extra="forbid", strict=True`):
 | `ref` | `string` | Optional, default `"HEAD"` (`1–256` chars, cannot start with `-`). Resolved to an immutable SHA before collection. |
 | `max_commits` | `integer` | Optional, default `50`, range `1–100`. |
 | `dry_run` | `boolean` | Optional, default `false`. Prepares session/bundle without LLM credentials or calls. |
-| `mode` | `"artifacts" \| "agent" \| null` | Optional. Defaults to `EXTRACT_ANALYSIS_MODE` (`"artifacts"`). |
+| `mode` | `"artifacts" \| "agent" \| null` | Optional. Defaults to `EXTRACT_ANALYSIS_MODE` (`"agent"`). |
 | `max_turns` | `integer \| null` | Optional, range `1–32`. Defaults to `EXTRACT_AGENT_MAX_TURNS` (`16`). Used in `agent` mode. |
 
 ### `POST /analyses` Response & Error Codes
@@ -195,7 +195,7 @@ provenance; it does **not** certify semantic correctness, so
 | `max_blob_bytes` / `max_snapshot_bytes` | `1_000_000` / `20_000_000` | Blob and snapshot byte caps |
 | `EXTRACT_MAX_INPUT_CHARS` | `100_000` (`60_000` in dataclass) | Complete model input budget |
 | `EXTRACT_MAX_CONTEXT_CHARS` | `25_000` (`8_000` in dataclass) | Per-file/side snippet cap |
-| `EXTRACT_ANALYSIS_MODE` | `artifacts` | `"artifacts"` or `"agent"` |
+| `EXTRACT_ANALYSIS_MODE` | `agent` | `"artifacts"` or `"agent"` |
 | `EXTRACT_AGENT_MAX_TURNS` | `16` | Default agent turn cap (`1–32`) |
 | `DEEPSEEK_MODEL` / `EXTRACT_MAX_OUTPUT_TOKENS` | `deepseek-flash` / `8000` | Provider adapter defaults |
 | `EXTRACT_TIMEOUT_SECONDS` / `EXTRACT_MAX_CONCURRENCY` | `120` / `2` | Worker deadline and concurrency |

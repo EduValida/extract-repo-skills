@@ -38,6 +38,7 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         self.settings = ServiceSettings(
             local_repositories={"fixture": str(self.repo)},
             catalog_path=str(CATALOG_PATH),
+            analysis_mode="artifacts",
         )
         self.reader = Pygit2Reader(self.repo)
         self.addCleanup(self.reader.close)
