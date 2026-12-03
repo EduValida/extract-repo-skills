@@ -7,7 +7,11 @@ Este diretório consolida os resultados empíricos dos testes iniciais realizado
 
 ## Dados estruturados
 
-- Tabela completa (20 execuções): [`architecture-comparison.csv`](./architecture-comparison.csv)
+- Tabela comparativa inicial (20 execuções): [`architecture-comparison.csv`](./architecture-comparison.csv)
+- Benchmark web mainstream (21 casos em 5 repositórios: `expressjs/express`, `gin-gonic/gin`, `vuejs/core`, `docker/compose`, `django/django`):
+  - Casos curados com SHAs fixados: [`web-benchmark-cases.csv`](./web-benchmark-cases.csv)
+  - Resultados completos das 21 execuções: [`web-benchmark-results.csv`](./web-benchmark-results.csv)
+  - Relatório consolidado: [`web-benchmark-results.md`](./web-benchmark-results.md)
 
 ### Descrição das colunas principais
 
