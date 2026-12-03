@@ -17,18 +17,11 @@ Módulo do **GT-EduValida** para extração de evidências técnicas e mapeament
 
 - **Python 3.14+** (recomendado gerenciamento com [`uv`])
 - **Git**
-- **cloc** (opcional para métricas detalhadas de linhas de código)
 
 ### Instalação das dependências
 
 ```bash
 uv sync --extra api --extra llm --extra dev
-```
-
-Se desejar suporte a métricas de linhas de código com `cloc`:
-```bash
-# Instalação rápida do exec no ambiente virtual:
-curl -fsSL https://raw.githubusercontent.com/AlDanial/cloc/v2.10/cloc -o .venv/bin/cloc && chmod +x .venv/bin/cloc
 ```
 
 ---
@@ -46,11 +39,10 @@ EXTRACT_REMOTE_HOSTS=github.com,gitlab.com
 
 # Provedor LLM para avaliação semântica
 DEEPSEEK_API_KEY=sua-chave-aqui
-DEEPSEEK_MODEL=deepseek-chat
+DEEPSEEK_MODEL=deepseek-flash
 
-# Orçamentos de entrada e contexto
-EXTRACT_MAX_INPUT_CHARS=100000
-EXTRACT_MAX_CONTEXT_CHARS=25000
+# Limite padrão de turnos do agente (1–32)
+EXTRACT_AGENT_MAX_TURNS=16
 ```
 
 ---
@@ -73,7 +65,7 @@ uv run uvicorn extract_repo_skills.api:app --reload --port 8000
 A análise é acionada através do endpoint `POST /analyses`.
 
 ### 1. Modo Preview / Simulação (`dry_run: true`)
-Permite inspecionar os artefatos estáticos coletados (diffs, métricas e prompt preparado) **sem** fazer chamadas a modelos de LLM e sem consumir créditos:
+Permite inspecionar a sessão inicial preparada (escopo de commits, catálogo e ferramentas read-only) **sem** fazer chamadas a modelos de LLM e sem consumir créditos:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/analyses \

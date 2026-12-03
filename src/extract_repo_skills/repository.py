@@ -32,6 +32,13 @@ class AnalysisError(ValidationError):
 
 
 @dataclass(frozen=True)
+class CollectionLimits:
+    max_history: int = 100_000
+    max_blob_bytes: int = 1_000_000
+    context_lines: int = 5
+
+
+@dataclass(frozen=True)
 class TreeEntry:
     path: str
     oid: str
@@ -44,17 +51,14 @@ class GitRepositoryReader(Protocol):
 
     def resolve(self, revision: str) -> str: ...
     def metadata(self, commit: str) -> dict: ...
-    def history(self, commit: str, limit: int) -> list[dict]: ...
     def author_history(
         self, commit: str, emails: list[str], *, max_scan: int = 100_000
     ) -> tuple[int, list[dict]]: ...
-    def entries(self, commit: str, limit: int) -> list[TreeEntry]: ...
     def tree_entry(self, commit: str, path: str) -> TreeEntry | None: ...
     def list_tree_paths(
         self, commit: str, *, prefix: str = "", limit: int = 200
     ) -> tuple[list[str], bool]: ...
     def blob(self, entry: TreeEntry, max_bytes: int) -> bytes: ...
-    def diff(self, commit: str, parents: list[str], context: int) -> str: ...
     def diff_file(
         self, commit: str, parents: list[str], path: str, context: int
     ) -> str: ...
@@ -163,34 +167,6 @@ class Pygit2Reader:
             "message": item.message,
         }
 
-    def history(self, commit: str, limit: int) -> list[dict]:
-        result = []
-        message_chars = 0
-        try:
-            for item in self.repo.walk(
-                self.repo[commit].id, pygit2.enums.SortMode.TOPOLOGICAL
-            ):
-                if len(result) >= limit:
-                    raise AnalysisError(
-                        "history_limit",
-                        f"Reachable history exceeds {limit} commits",
-                        413,
-                    )
-                metadata = self.metadata(str(item.id))
-                message_chars += len(metadata["message"])
-                if message_chars > 5_000_000:
-                    raise AnalysisError(
-                        "history_limit",
-                        "Commit metadata exceeds the history budget",
-                        413,
-                    )
-                result.append(metadata)
-        except (KeyError, pygit2.GitError) as exc:
-            raise AnalysisError(
-                "incomplete_history", "Some required Git objects are unavailable"
-            ) from exc
-        return result
-
     def author_history(
         self, commit: str, emails: list[str], *, max_scan: int = 100_000
     ) -> tuple[int, list[dict]]:
@@ -229,29 +205,6 @@ class Pygit2Reader:
             ) from exc
         matching.sort(key=lambda entry: (-entry["author"]["timestamp"], entry["commit"]))
         return reachable, matching
-
-    def entries(self, commit: str, limit: int) -> list[TreeEntry]:
-        result = []
-
-        def visit(tree, prefix=""):
-            for item in tree:
-                path = prefix + item.name
-                if item.type == pygit2.enums.ObjectType.TREE:
-                    visit(self.repo[item.id], path + "/")
-                else:
-                    if len(result) >= limit:
-                        raise AnalysisError(
-                            "tree_limit", f"Snapshot exceeds {limit} files", 413
-                        )
-                    size = (
-                        self.repo[item.id].size
-                        if item.type == pygit2.enums.ObjectType.BLOB
-                        else 0
-                    )
-                    result.append(TreeEntry(path, str(item.id), item.filemode, size))
-
-        visit(self.repo[commit].peel(pygit2.Commit).tree)
-        return sorted(result, key=lambda entry: entry.path)
 
     def tree_entry(self, commit: str, path: str) -> TreeEntry | None:
         """Look up a single path inside a commit tree without traversing the full snapshot."""
@@ -316,36 +269,6 @@ class Pygit2Reader:
                 "blob_limit", f"A required blob exceeds {max_bytes} bytes", 413
             )
         return self.repo[entry.oid].data
-
-    def diff(self, commit: str, parents: list[str], context: int) -> str:
-        if parents:
-            args = [
-                "diff",
-                *DIFF_OPTIONS,
-                "-p",
-                f"--unified={context}",
-                parents[0],
-                commit,
-                "--",
-            ]
-        else:
-            args = [
-                "diff-tree",
-                "--root",
-                "--no-commit-id",
-                "-r",
-                *DIFF_OPTIONS,
-                "-p",
-                f"--unified={context}",
-                commit,
-                "--",
-            ]
-        try:
-            return git_command(self.path, *args).decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise AnalysisError(
-                "unsupported_encoding", "Diff is not UTF-8 text"
-            ) from exc
 
     def diff_file(
         self, commit: str, parents: list[str], path: str, context: int

@@ -4,9 +4,8 @@ import json
 import sys
 from pathlib import Path
 
-from .artifacts import CollectionLimits
 from .contracts import ValidationError
-from .repository import AnalysisError
+from .repository import AnalysisError, CollectionLimits
 from .repository_analysis import (
     RepositoryAnalysisRequest,
     ServiceSettings,

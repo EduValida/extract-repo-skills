@@ -28,7 +28,6 @@ export const SAMPLE_RUNS = [
       ref: "HEAD",
       max_commits: 50,
       dry_run: false,
-      mode: "agent",
       max_turns: 16,
     },
     response: {
@@ -247,7 +246,6 @@ export const SAMPLE_RUNS = [
       ref: "HEAD",
       max_commits: 50,
       dry_run: false,
-      mode: "agent",
       max_turns: 16,
     },
     response: {
@@ -342,7 +340,6 @@ export const SAMPLE_RUNS = [
       ref: "HEAD",
       max_commits: 50,
       dry_run: false,
-      mode: "agent",
       max_turns: 16,
     },
     response: {

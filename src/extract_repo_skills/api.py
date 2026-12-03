@@ -118,7 +118,6 @@ class AnalysisRequest(BaseModel):
     ref: str = Field(default="HEAD", min_length=1, max_length=256)
     max_commits: int = Field(default=50, ge=1, le=100)
     dry_run: bool = False
-    mode: Literal["artifacts", "agent"] | None = None
     max_turns: int | None = Field(default=None, ge=1, le=32)
 
     @model_validator(mode="after")
@@ -130,7 +129,6 @@ class AnalysisRequest(BaseModel):
 class AnalysisResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["preview", "completed", "no_eligible_contributions"]
-    bundle: dict | None = None
     prepared: dict | None = None
     report: dict | None = None
     run: dict | None = None
@@ -211,7 +209,7 @@ def create_app(
     app = FastAPI(
         title="Repository contribution skill analysis",
         version="0.1.0",
-        description="Five static Git artifacts with evidence-linked catalog assessments.",
+        description="Bounded agentic Git evidence collection with evidence-linked catalog assessments.",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -263,7 +261,6 @@ def create_app(
             "allowed_remote_hosts": list(settings.allowed_remote_hosts),
             "skills": _list_available_skills(settings),
             "defaults": {
-                "mode": settings.analysis_mode,
                 "max_commits": 50,
                 "max_turns": settings.agent_max_turns,
                 "model": settings.model,

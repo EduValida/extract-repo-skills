@@ -17,7 +17,6 @@ export default function App() {
     ref: "HEAD",
     maxCommits: 50,
     maxTurns: 16,
-    mode: "agent",
   });
 
   const [loading, setLoading] = useState(false);
@@ -136,10 +135,9 @@ export default function App() {
       ref: form.ref.trim() || "HEAD",
       max_commits: Number.isFinite(maxCommits) ? Math.min(100, Math.max(1, maxCommits)) : 50,
       dry_run: false,
-      mode: form.mode,
     };
 
-    if (form.mode === "agent" && Number.isFinite(maxTurns)) {
+    if (Number.isFinite(maxTurns)) {
       payload.max_turns = Math.min(32, Math.max(1, maxTurns));
     }
 
@@ -193,7 +191,6 @@ export default function App() {
       ref: sample.request.ref,
       maxCommits: sample.request.max_commits,
       maxTurns: sample.request.max_turns,
-      mode: sample.request.mode,
     });
     setLastRequest(sample.request);
     setElapsedMs(sample.elapsedMs);
