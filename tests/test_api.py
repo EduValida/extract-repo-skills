@@ -220,3 +220,30 @@ class ApiTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(
             settings.allowed_remote_hosts, ("git.example.org", "gitlab.example.org")
         )
+
+    def test_metadata_lists_safe_aliases_and_skills_without_filesystem_paths(self):
+        with self.client() as client:
+            response = client.get("/metadata")
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(
+            payload["local_repositories"], [{"id": "local:fixture", "name": "fixture"}]
+        )
+        self.assertNotIn(str(self.repo), response.text)
+        self.assertGreater(len(payload["skills"]), 0)
+        self.assertIn("defaults", payload)
+
+    def test_serves_built_web_index_and_assets_when_present(self):
+        dist = Path(self.temp.name) / "web-dist"
+        (dist / "assets").mkdir(parents=True)
+        (dist / "index.html").write_text("<!doctype html><html><body>demo</body></html>")
+        (dist / "assets" / "app.js").write_text("console.log('ok');")
+
+        with TestClient(create_app(self.settings, web_dist_dir=dist)) as client:
+            root = client.get("/")
+            self.assertEqual(root.status_code, 200)
+            self.assertIn("demo", root.text)
+            asset = client.get("/assets/app.js")
+            self.assertEqual(asset.status_code, 200)
+            self.assertIn("console.log", asset.text)
+            self.assertEqual(client.get("/health").json(), {"status": "ok"})

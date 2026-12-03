@@ -1,0 +1,140 @@
+direction: down
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme-id: 0
+    pad: 28
+  }
+}
+
+classes: {
+  primary: {
+    style: {
+      fill: "#182540"
+      stroke: "#182540"
+      font-color: "#FFFFFF"
+      border-radius: 2
+      bold: true
+    }
+  }
+  agent: {
+    style: {
+      fill: "#EDF2FD"
+      stroke: "#1348DC"
+      font-color: "#111827"
+      border-radius: 2
+    }
+  }
+  verify: {
+    style: {
+      fill: "#EAF6EF"
+      stroke: "#0F6239"
+      font-color: "#0F3D24"
+      border-radius: 2
+      bold: true
+    }
+  }
+  reference: {
+    style: {
+      fill: "#F1F5F9"
+      stroke: "#94A3B8"
+      font-color: "#1E293B"
+      border-radius: 2
+    }
+  }
+  external: {
+    style: {
+      fill: "#FFFBEB"
+      stroke: "#D97706"
+      stroke-dash: 4
+      font-color: "#78350F"
+      border-radius: 2
+      bold: true
+    }
+  }
+}
+
+input: "Entrada · POST /analyses\nrepository · user.emails · skill\nref · max_commits · max_turns" {
+  class: primary
+}
+
+catalog: "Catálogo Versionado\nroadmap-starter + 95 grafos\n(roadmap.sh)" {
+  class: reference
+}
+
+prep: "1. Preparação" {
+  label.near: bottom-left
+  style: {
+    fill: "#FFFFFF"
+    stroke: "#94A3B8"
+    border-radius: 2
+  }
+
+  worker: "FastAPI + Subprocesso Isolado\nValidação · semáforo · timeout" {
+    class: primary
+  }
+
+  git: "Leitor Git Read-Only (Lazy)\npygit2 + C Git diff · bare temporário\nSem checkout / sem execução\nVarredura por autor (≤100k commits)" {
+    class: primary
+  }
+
+  worker -> git: "resolve ref + autoria exata"
+}
+
+loop: "2. Loop Agêntico (≤16 turnos)" {
+  label.near: top-left
+  style: {
+    fill: "#F7F9FF"
+    stroke: "#93B4F5"
+    border-radius: 2
+  }
+
+  orchestrator: "Orquestrador (agent.py)\nSessão inicial: catálogo + 1ª página de commits\nAviso de submissão em T-1 e T" {
+    class: agent
+  }
+
+  llm: "Provedor LLM (DeepSeek)\nDecide próximas tools ou submissão\n(escopo externo na separação)" {
+    class: external
+  }
+
+  tools: "AgentGitToolbox · 6 Tools Read-Only\nlist_commits · list_commit_files · list_repo_files\nget_file_diff (changed_lines) · get_file_context · read_repo_file\n(≤8 calls/turno · saída ≤24k chars)" {
+    class: agent
+  }
+
+  submit: "submit_assessments (Validador Determinístico)\nVerifica no Git: skill_id no catálogo,\ncommit elegível do autor e linhas em changed_lines" {
+    class: verify
+  }
+
+  orchestrator -> llm: "mensagens + histórico"
+  llm -> tools: "1. chama tools\nread-only" {
+    style.stroke: "#1348DC"
+    style.font-color: "#1348DC"
+  }
+  tools -> llm: "2. retorna diffs,\nchanged_lines e contexto" {
+    style.stroke: "#1348DC"
+    style.font-color: "#1348DC"
+  }
+  llm -> submit: "3. submete avaliações" {
+    style.stroke: "#0F6239"
+    style.font-color: "#0F6239"
+  }
+  submit -> llm: "accepted: false\nerros + valid_changed_lines\n(autocorreção)" {
+    style.stroke-dash: 4
+    style.stroke: "#B45309"
+    style.font-color: "#B45309"
+  }
+}
+
+output: "3. Saída Auditável\nRelatório v2 + run.agent (turnos, tools, retries)\nCitações 100% verificadas no Git · human_review_required: true" {
+  class: verify
+}
+
+input -> prep.worker
+catalog -> prep.worker: "skill_ids + árvore"
+prep.git -> loop.orchestrator: "commits elegíveis"
+loop.submit -> output: "accepted: true" {
+  style.stroke: "#0F6239"
+  style.font-color: "#0F6239"
+  style.bold: true
+}

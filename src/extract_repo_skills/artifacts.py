@@ -190,13 +190,22 @@ def collect_change(
                 }
                 for start, end in windows
             ]
-            if sum(len(item["text"]) for item in snippets) > limits.max_context_chars:
-                raise AnalysisError(
-                    "context_limit",
-                    "Required contribution context exceeds the limit",
-                    413,
-                )
             entry = snapshots[side][path]
+            if sum(len(item["text"]) for item in snippets) > limits.max_context_chars:
+                # Omite explicitamente o snippet excedente sem descartar o commit nem truncar linhas.
+                context.append(
+                    {
+                        "commit": commit,
+                        "path": path,
+                        "side": side,
+                        "snapshot": parents[0] if side == "before" else commit,
+                        "blob": entry.oid,
+                        "snippets": [],
+                        "omitted_reason": "context_limit",
+                        "role": "context_only",
+                    }
+                )
+                continue
             context.append(
                 {
                     "commit": commit,
@@ -373,6 +382,7 @@ def collect_bundle(
     *,
     cloc_executable: str = "cloc",
     workspace: Path | None = None,
+    enforce_input_limit: bool = True,
 ) -> dict:
     resolved = reader.resolve(ref)
     history = reader.history(resolved, limits.max_history)
@@ -468,7 +478,7 @@ def collect_bundle(
         "artifact_sha256": {name: digest(value) for name, value in artifacts.items()},
     }
     bundle = {"manifest": manifest, "artifacts": artifacts}
-    if len(canonical(bundle)) > limits.max_input_chars:
+    if enforce_input_limit and len(canonical(bundle)) > limits.max_input_chars:
         raise AnalysisError(
             "input_limit",
             "Artifact bundle exceeds the input limit; nothing was sent",

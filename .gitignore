@@ -19,3 +19,7 @@ wheels/
 
 # Optional external tools
 docs/plantuml.jar
+
+# Web demo build & dependencies
+web/node_modules/
+web/dist/
