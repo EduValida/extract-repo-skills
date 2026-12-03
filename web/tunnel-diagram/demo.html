@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TunnelDiagram — Demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./TunnelDiagram.css" />
+    <style>
+      :root {
+        --font-text: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #000;
+        color: #e8e4dc;
+        font-family: var(--font-text);
+        -webkit-font-smoothing: antialiased;
+      }
+      .demo-shell {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 48px 24px 72px;
+      }
+      .demo-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 48px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid #222;
+      }
+      .demo-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        color: #fff;
+      }
+      .demo-sub {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: #777;
+      }
+      .demo-tabs {
+        display: flex;
+        gap: 8px;
+      }
+      .demo-tabs button {
+        font: 400 12px / 1 var(--font-text);
+        color: #888;
+        background: transparent;
+        border: 1px solid #2a2a2a;
+        padding: 8px 12px;
+        cursor: pointer;
+        transition: color 0.15s, border-color 0.15s;
+      }
+      .demo-tabs button:hover {
+        color: #fff;
+        border-color: #555;
+      }
+      .demo-tabs button[data-active="true"] {
+        color: #fff;
+        border-color: #e8e4dc;
+        background: #ffffff08;
+      }
+      .demo-stage {
+        padding: 24px 0;
+      }
+      .demo-status {
+        font-size: 12px;
+        color: #888;
+        padding: 32px 0;
+      }
+      .demo-error {
+        color: #ff6b6b;
+        white-space: pre-wrap;
+        font-size: 12px;
+        border: 1px solid #ff6b6b44;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="demo-shell">
+        <div class="demo-status">carregando diagrama...</div>
+      </div>
+    </div>
+
+    <script type="module">
+      const REACT_VER = "19.1.0";
+      const MOTION_VER = "12.6.3";
+
+      const EXTERNAL_MAP = {
+        react: `https://esm.sh/react@${REACT_VER}`,
+        "react/jsx-runtime": `https://esm.sh/react@${REACT_VER}/jsx-runtime?deps=react@${REACT_VER}`,
+        "react-dom/client": `https://esm.sh/react-dom@${REACT_VER}/client?deps=react@${REACT_VER}`,
+        "motion/react": `https://esm.sh/motion@${MOTION_VER}/react?deps=react@${REACT_VER},react-dom@${REACT_VER}`,
+      };
+
+      const MODULE_ORDER = [
+        "./timeline.js",
+        "./icons.jsx",
+        "./shaders.jsx",
+        "./sound.js",
+        "./SignalEffects.jsx",
+        "./TunnelDiagram.jsx",
+      ];
+
+      function rewriteSpecifiers(code, blobMap) {
+        return code
+          .replace(/^\s*import\s+["']\.\/TunnelDiagram\.css["'];?\s*$/gm, "")
+          .replace(
+            /(from\s*["'])([^"']+)(["'])/g,
+            (full, pre, spec, post) => {
+              if (blobMap.has(spec)) return `${pre}${blobMap.get(spec)}${post}`;
+              if (EXTERNAL_MAP[spec]) return `${pre}${EXTERNAL_MAP[spec]}${post}`;
+              return full;
+            },
+          );
+      }
+
+      async function boot() {
+        const [{ transform }, React, { createRoot }] = await Promise.all([
+          import("https://esm.sh/sucrase@3.35.0"),
+          import(EXTERNAL_MAP.react),
+          import(EXTERNAL_MAP["react-dom/client"]),
+        ]);
+
+        const blobMap = new Map();
+        for (const relPath of MODULE_ORDER) {
+          const res = await fetch(relPath);
+          if (!res.ok) throw new Error(`Falha ao carregar ${relPath} (${res.status})`);
+          let code = await res.text();
+          if (relPath.endsWith(".jsx")) {
+            code = transform(code, {
+              transforms: ["jsx"],
+              jsxRuntime: "automatic",
+              production: true,
+              filePath: relPath,
+            }).code;
+          }
+          code = rewriteSpecifiers(code, blobMap);
+          const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+          blobMap.set(relPath, url);
+        }
+
+        const { TunnelDiagram } = await import(blobMap.get("./TunnelDiagram.jsx"));
+        const { useState, createElement: h } = React;
+
+        const PRESETS = {
+          opentunnel: {
+            label: "OpenTunnel (original)",
+            props: {},
+          },
+          staggered: {
+            label: "Escada (4 rotas)",
+            props: {
+              className: "tunnel-layout-staggered",
+              sourceLabel: "client",
+              relayLabel: "edge.meuapp.com",
+              machineLabel: "meu cluster",
+              routes: [
+                { id: "auth", name: "auth", target: ":3001", shape: 0 },
+                { id: "api", name: "api", target: ":4000", shape: 1 },
+                { id: "realtime", name: "realtime", target: ":8080", shape: 2 },
+                { id: "worker", name: "worker", target: ":9000", shape: 0 },
+              ],
+              sequence: [0, 2, 1, 3, 2, 0, 3, 1],
+            },
+          },
+          compact: {
+            label: "Compacto (2 rotas)",
+            props: {
+              className: "tunnel-layout-compact",
+              sourceLabel: "app",
+              relayLabel: "gw.local",
+              machineLabel: "server",
+              routes: [
+                { id: "web", name: "web", target: ":5173", shape: 0 },
+                { id: "db", name: "admin", target: ":5432", shape: 2 },
+              ],
+              sequence: [0, 1, 0, 1],
+            },
+          },
+        };
+
+        function DemoApp() {
+          const [presetKey, setPresetKey] = useState("opentunnel");
+          const preset = PRESETS[presetKey];
+
+          return h(
+            "div",
+            { className: "demo-shell" },
+            h(
+              "header",
+              { className: "demo-header" },
+              h(
+                "div",
+                null,
+                h("h1", { className: "demo-title" }, "TunnelDiagram — Demo"),
+                h(
+                  "p",
+                  { className: "demo-sub" },
+                  "clique no diagrama para ligar/desligar o som sintetizado",
+                ),
+              ),
+              h(
+                "div",
+                { className: "demo-tabs" },
+                Object.entries(PRESETS).map(([key, item]) =>
+                  h(
+                    "button",
+                    {
+                      key,
+                      type: "button",
+                      "data-active": String(key === presetKey),
+                      onClick: () => setPresetKey(key),
+                    },
+                    item.label,
+                  ),
+                ),
+              ),
+            ),
+            h(
+              "div",
+              { className: "demo-stage" },
+              h(TunnelDiagram, { key: presetKey, ...preset.props }),
+            ),
+          );
+        }
+
+        createRoot(document.getElementById("root")).render(h(DemoApp));
+      }
+
+      boot().catch((err) => {
+        console.error(err);
+        const root = document.getElementById("root");
+        root.innerHTML = `<div class="demo-shell"><div class="demo-error">Erro ao iniciar demo:\n${String(err?.stack || err)}\n\nCertifique-se de abrir via servidor HTTP local (ex.: python3 -m http.server 8787) e com acesso à internet para carregar React/Motion via esm.sh.</div></div>`;
+      });
+    </script>
+  </body>
+</html>

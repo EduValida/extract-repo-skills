@@ -96,6 +96,27 @@ textarea {
   background: var(--bg-surface);
 }
 
+/* --- Animated Agentic Diagram Stage (OpenTunnel reference) --- */
+
+.diagram-stage {
+  width: 100%;
+  background: #000000;
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 26px 28px 22px;
+  position: relative;
+  --font-text: var(--font-mono);
+}
+
+.diagram-stage--active {
+  box-shadow: inset 0 2px 0 0 var(--zed-blue);
+}
+
+.diagram-stage-inner {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
 /* --- Notices --- */
 
 .notice-strip {
@@ -242,27 +263,47 @@ textarea {
 }
 
 .chip-btn {
-  padding: 3px 8px;
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-muted);
+  padding: 4px 9px;
+  border: 1px solid rgba(154, 162, 177, 0.18);
+  border-radius: 2px;
+  background: rgba(182, 190, 204, 0.05);
   color: var(--ink-secondary);
   font-family: var(--font-mono);
   font-size: 11px;
   cursor: pointer;
-  transition: all 100ms ease;
+  user-select: none;
+  box-shadow: inset 0 -2px 0 0 hsla(218, 5%, 70%, 0.08);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
 }
 
-.chip-btn:hover {
-  border-color: var(--border-strong);
+.chip-btn:hover:not(:disabled) {
+  border-color: rgba(182, 190, 204, 0.3);
   color: var(--ink-primary);
-  background: var(--bg-subtle);
+  background: rgba(206, 212, 224, 0.1);
+  box-shadow: none;
+}
+
+.chip-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
+  box-shadow: none;
 }
 
 .chip-btn.active {
-  border-color: var(--zed-blue-border);
-  background: var(--zed-blue-tint);
-  color: var(--zed-blue-text);
+  border-color: rgba(144, 197, 255, 0.25);
+  background: rgba(84, 162, 255, 0.12);
+  color: #dbeafe;
   font-weight: 500;
+  box-shadow: inset 0 -2px 0 0 hsla(219, 80%, 70%, 0.12);
+}
+
+.chip-btn.active:hover:not(:disabled) {
+  background: rgba(84, 162, 255, 0.18);
+  box-shadow: none;
 }
 
 /* --- Advanced Options Strip --- */
@@ -302,79 +343,104 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 18px;
+  height: 38px;
+  padding: 0 16px;
   border: 1px solid transparent;
+  border-radius: 2px;
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   cursor: pointer;
+  user-select: none;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
 }
 
 .btn:focus-visible {
-  outline: 2px solid var(--zed-blue-text);
+  outline: 3px solid rgba(19, 72, 220, 0.5);
   outline-offset: 2px;
 }
 
+.btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
+  box-shadow: none;
+}
+
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .btn-primary {
-  background: var(--zed-blue);
-  border-color: var(--zed-blue);
+  background: linear-gradient(to bottom, #1447e6, #1348dc);
+  border-color: transparent;
   color: #ffffff;
+  box-shadow:
+    inset 0 -2px 0 0 hsl(219, 93%, 30%),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    0 1px 3px 0 rgba(0, 0, 0, 0.45);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--zed-blue-hover);
-  border-color: var(--zed-blue-hover);
+  background: hsl(219, 93%, 35%);
+  box-shadow: none;
 }
 
 .btn-primary:active:not(:disabled) {
-  background: var(--zed-blue-active);
+  background: hsl(219, 93%, 32%);
+  box-shadow: none;
 }
 
 .btn-secondary {
-  background: var(--bg-subtle);
-  border-color: var(--border-strong);
+  background: rgba(182, 190, 204, 0.06);
+  border-color: rgba(154, 162, 177, 0.22);
   color: var(--ink-primary);
+  box-shadow: inset 0 -2px 0 0 hsla(218, 5%, 70%, 0.1);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: #222732;
-  border-color: #6b7488;
+  background: rgba(206, 212, 224, 0.11);
+  border-color: rgba(182, 190, 204, 0.32);
+  box-shadow: none;
 }
 
 .btn-ghost {
-  background: transparent;
-  border-color: var(--border-hairline);
+  background: rgba(182, 190, 204, 0.04);
+  border-color: rgba(154, 162, 177, 0.18);
   color: var(--ink-secondary);
+  box-shadow: inset 0 -2px 0 0 hsla(218, 5%, 70%, 0.08);
 }
 
 .btn-ghost:hover:not(:disabled) {
-  border-color: var(--border-strong);
+  border-color: rgba(182, 190, 204, 0.28);
   color: var(--ink-primary);
-  background: var(--bg-subtle);
+  background: rgba(206, 212, 224, 0.1);
+  box-shadow: none;
 }
 
 .btn-danger {
   background: var(--status-error-bg);
   border-color: var(--status-error-border);
   color: var(--status-error-fg);
+  box-shadow: inset 0 -2px 0 0 rgba(120, 24, 30, 0.55);
 }
 
 .btn-danger:hover:not(:disabled) {
   background: #361417;
   border-color: var(--status-error-fg);
+  box-shadow: none;
 }
 
 .btn-sm {
   height: 32px;
-  padding: 0 12px;
+  padding: 0 11px;
   font-size: 12px;
 }
 
@@ -386,18 +452,33 @@ textarea {
   gap: 8px;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-input);
+  border: 1px solid rgba(154, 162, 177, 0.18);
+  border-radius: 2px;
+  background: rgba(182, 190, 204, 0.04);
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-secondary);
   cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease;
+  user-select: none;
+  box-shadow: inset 0 -2px 0 0 hsla(218, 5%, 70%, 0.08);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
 }
 
 .status-indicator:hover {
-  border-color: var(--border-strong);
+  border-color: rgba(182, 190, 204, 0.28);
+  background: rgba(206, 212, 224, 0.1);
   color: var(--ink-primary);
+  box-shadow: none;
+}
+
+.status-indicator:active {
+  transform: translateY(1px) scale(0.99);
+  box-shadow: none;
 }
 
 .status-square {
@@ -764,19 +845,32 @@ textarea {
 
 .sha-btn {
   padding: 2px 7px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-subtle);
+  border: 1px solid rgba(154, 162, 177, 0.22);
+  border-radius: 2px;
+  background: rgba(182, 190, 204, 0.06);
   color: var(--ink-primary);
   font-family: var(--font-mono);
   font-size: 11px;
   cursor: pointer;
-  transition: border-color 100ms ease, background-color 100ms ease;
+  user-select: none;
+  box-shadow: inset 0 -2px 0 0 hsla(218, 5%, 70%, 0.08);
+  transition:
+    border-color 100ms ease,
+    background-color 100ms ease,
+    box-shadow 100ms ease,
+    transform 80ms ease;
 }
 
 .sha-btn:hover {
-  border-color: var(--zed-blue-text);
-  background: var(--zed-blue-tint);
-  color: var(--zed-blue-text);
+  border-color: rgba(144, 197, 255, 0.35);
+  background: rgba(84, 162, 255, 0.14);
+  color: #dbeafe;
+  box-shadow: none;
+}
+
+.sha-btn:active {
+  transform: translateY(1px) scale(0.99);
+  box-shadow: none;
 }
 
 .evidence-path {
@@ -1022,7 +1116,8 @@ textarea {
   .results-body,
   .presets-bar,
   .notice-strip,
-  .progress-panel {
+  .progress-panel,
+  .diagram-stage {
     padding-left: 16px;
     padding-right: 16px;
   }

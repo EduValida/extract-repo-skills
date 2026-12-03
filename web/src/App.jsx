@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchHealth, fetchMetadata, runAnalysis } from "./api.js";
+import AgentFlowDiagram from "./components/AgentFlowDiagram.jsx";
 import AnalysisForm from "./components/AnalysisForm.jsx";
 import ResultsView from "./components/ResultsView.jsx";
 import { FALLBACK_SKILLS, SAMPLE_RUNS } from "./sampleRuns.js";
@@ -218,6 +219,8 @@ export default function App() {
             </button>
           </div>
         )}
+
+        <AgentFlowDiagram loading={loading} />
 
         <AnalysisForm
           form={form}

@@ -1,0 +1,230 @@
+/* ============================================================================
+   AgentFlowDiagram — Faithful animated agentic architecture diagram
+   Built on the OpenTunnel dark aesthetic (#000 canvas, #383838 double-framed
+   cards, luminous trailing SVG pulses, border reflections, and WebGL2 fields).
+   ============================================================================ */
+
+.agent-scene {
+  --diagram-font: var(--font-mono, "IBM Plex Mono", ui-monospace, Menlo, monospace);
+  color: #aaa;
+  font: 12px / 1.45 var(--diagram-font);
+  font-variant-numeric: tabular-nums lining-nums;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  width: 100%;
+  container-type: inline-size;
+}
+
+.agent-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr) 172px;
+  align-items: center;
+  gap: 44px;
+  padding: 18px 0 8px;
+}
+
+.agent-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.agent-col-right {
+  justify-content: flex-end;
+  align-self: end;
+  padding-bottom: 16px;
+}
+
+/* Framed loop container */
+.agent-loop-frame {
+  position: relative;
+  border: 1px solid #323232;
+  background: rgba(255, 255, 255, 0.012);
+  padding: 20px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 46px;
+  min-width: 0;
+  z-index: 1;
+}
+
+.agent-loop-label {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 7px;
+  font: 400 11px / 15px var(--diagram-font);
+  color: #8f8f8f;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.agent-loop-top {
+  width: 100%;
+  max-width: 248px;
+}
+
+.agent-loop-bottom {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+/* Double-framed OpenTunnel-style node cards */
+.agent-card {
+  position: relative;
+  border: 1px solid #383838;
+  background: rgba(255, 255, 255, 0.015);
+  padding: 10px 12px;
+  min-height: 54px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.agent-card--external {
+  border-style: dashed;
+}
+
+.agent-card-inset {
+  pointer-events: none;
+  position: absolute;
+  inset: 3px;
+  border: 1px solid #262626;
+}
+
+.agent-card-field {
+  pointer-events: none;
+  position: absolute;
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  display: block;
+}
+
+.agent-card-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.agent-card-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  background: #6c6c6c;
+}
+
+.agent-card-dot--external {
+  background: transparent;
+  border: 1px solid #9a948c;
+}
+
+.agent-card-dot--verify {
+  background: #4ade80;
+}
+
+.agent-card-name {
+  font: 500 12px / 16px var(--diagram-font);
+  color: #b4b4b4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-card-detail {
+  position: relative;
+  z-index: 1;
+  font: 400 10.5px / 14px var(--diagram-font);
+  color: #707070;
+  padding-left: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* SVG Overlay for static wires, labels, glows & pulses */
+.agent-signals {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+
+.agent-wire-label {
+  font: 400 10px / 12px var(--diagram-font);
+  fill: #727272;
+  text-anchor: middle;
+  user-select: none;
+  paint-order: stroke;
+  stroke: #000000;
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+
+/* Responsive compaction */
+@container (width <= 760px) {
+  .agent-board {
+    grid-template-columns: 132px minmax(0, 1fr) 132px;
+    gap: 22px;
+  }
+
+  .agent-loop-frame {
+    padding: 16px 12px 12px;
+    gap: 36px;
+  }
+
+  .agent-loop-bottom {
+    gap: 12px;
+  }
+
+  .agent-card {
+    padding: 8px 9px;
+    min-height: 48px;
+  }
+
+  .agent-card-name {
+    font-size: 11px;
+  }
+
+  .agent-card-detail {
+    font-size: 10px;
+  }
+}
+
+@container (width <= 540px) {
+  .agent-board {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .agent-col {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .agent-col > * {
+    flex: 1;
+  }
+
+  .agent-col-right {
+    align-self: stretch;
+    padding-bottom: 0;
+  }
+}
