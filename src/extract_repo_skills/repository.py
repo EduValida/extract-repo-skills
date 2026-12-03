@@ -12,7 +12,17 @@ from urllib.parse import urlparse
 import pygit2
 
 from .contracts import ValidationError
-from .git_evidence import DIFF_OPTIONS
+
+DIFF_OPTIONS = [
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--inter-hunk-context=0",
+    "--no-color",
+    "--diff-algorithm=myers",
+    "--no-indent-heuristic",
+    "--ignore-submodules=none",
+]
 
 
 class AnalysisError(ValidationError):

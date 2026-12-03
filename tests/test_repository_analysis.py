@@ -6,8 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from git_fixture import GitRepositoryFixture, verify_repo_report
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
 from extract_repo_skills.artifacts import (
     ARTIFACT_NAMES,
@@ -16,8 +16,6 @@ from extract_repo_skills.artifacts import (
     digest,
 )
 from extract_repo_skills.contracts import ValidationError, validate_report
-from extract_repo_skills.contributions import collect_commit
-from extract_repo_skills.git_evidence import verify_git_evidence
 from extract_repo_skills.repository import (
     AnalysisError,
     Pygit2Reader,
@@ -85,9 +83,21 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(payload["bundle"], first["bundle"])
 
     def test_diff_citations_match_existing_policy_including_root_and_deletion(self):
-        for item in self.bundle()["artifacts"]["git-diff.json"]["commits"]:
-            legacy = collect_commit(self.repo, item["commit"], self.email)
-            self.assertEqual(item["files"], json.loads(json.dumps(legacy["files"])))
+        commits = {
+            item["commit"]: {f["path"]: f["changed_lines"] for f in item["files"]}
+            for item in self.bundle()["artifacts"]["git-diff.json"]["commits"]
+        }
+        self.assertEqual(
+            commits[self.root_commit],
+            {
+                "README.md": {"before": [], "after": [[1, 1]]},
+                "style.css": {"before": [], "after": [[1, 4]]},
+            },
+        )
+        self.assertEqual(
+            commits[self.commit],
+            {"style.css": {"before": [[3, 3]], "after": [[3, 6]]}},
+        )
         self.git("rm", "-q", "style.css")
         self.git("commit", "-q", "-m", "Remove stylesheet")
         deleted = self.git("rev-parse", "HEAD")
@@ -142,7 +152,7 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         report = validate_repository_assessment(
             output, prepared, self.catalog, self.reader
         )
-        self.assertEqual(verify_git_evidence(report, self.catalog, self.repo), 1)
+        self.assertEqual(verify_repo_report(report, self.catalog, self.repo), 1)
 
     def test_commit_limit_is_explicit_and_uses_author_date_then_sha(self):
         bundle = self.bundle(max_commits=1)
@@ -322,7 +332,7 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         report["selection"]["selected"] = report["selection"]["selected"][:1]
         validate_report(report, self.catalog)
         with self.assertRaisesRegex(ValidationError, "coverage"):
-            verify_git_evidence(report, self.catalog, self.repo)
+            verify_repo_report(report, self.catalog, self.repo)
 
     def test_literal_unicode_paths_and_missing_final_newline_keep_citations(self):
         path = "styles à\t.css"

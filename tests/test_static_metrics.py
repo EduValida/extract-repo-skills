@@ -7,8 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from git_fixture import GitRepositoryFixture
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
 from extract_repo_skills.artifacts import CollectionLimits, collect_bundle
 from extract_repo_skills.repository import AnalysisError, Pygit2Reader

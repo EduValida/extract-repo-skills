@@ -8,8 +8,8 @@ from unittest.mock import Mock, patch
 
 import httpx
 from fastapi.testclient import TestClient
+from git_fixture import GitRepositoryFixture
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
 from extract_repo_skills.api import create_app, run_worker
 from extract_repo_skills.artifacts import ARTIFACT_NAMES, CollectionLimits

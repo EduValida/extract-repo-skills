@@ -4,15 +4,17 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
+from git_fixture import GitRepositoryFixture, verify_repo_report
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
 from extract_repo_skills.agent import AGENT_PROMPT_VERSION
-from extract_repo_skills.agent_tools import AgentGitToolbox, _parse_unified_diff_fallback
+from extract_repo_skills.agent_tools import (
+    AgentGitToolbox,
+    _parse_unified_diff_fallback,
+)
 from extract_repo_skills.api import create_app
 from extract_repo_skills.artifacts import CollectionLimits
 from extract_repo_skills.contracts import validate_report
-from extract_repo_skills.git_evidence import verify_git_evidence
 from extract_repo_skills.repository import AnalysisError, Pygit2Reader
 from extract_repo_skills.repository_analysis import (
     RepositoryAnalysisRequest,
@@ -199,7 +201,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(result["run"]["agent"]["validation_retries"], 1)
         self.assertEqual(result["run"]["agent"]["verified_citations"], 1)
         validate_report(result["report"], self.catalog)
-        self.assertEqual(verify_git_evidence(result["report"], self.catalog, self.repo), 1)
+        self.assertEqual(verify_repo_report(result["report"], self.catalog, self.repo), 1)
 
     def test_agent_rejects_invented_skill_and_fails_502_when_turns_exhausted(self):
         def always_invented(messages, tools, model, *, max_output_tokens=8_000, tool_choice="auto"):

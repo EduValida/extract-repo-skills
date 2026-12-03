@@ -4,12 +4,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
+from git_fixture import GitRepositoryFixture, verify_repo_report
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
 from extract_repo_skills.artifacts import CollectionLimits, canonical, collect_bundle
 from extract_repo_skills.contracts import ValidationError, validate_report
-from extract_repo_skills.git_evidence import verify_git_evidence
 from extract_repo_skills.repository import AnalysisError, Pygit2Reader
 from extract_repo_skills.repository_analysis import (
     RepositoryAnalysisRequest,
@@ -179,7 +178,7 @@ class TriageFlowTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(result["run"]["triage"]["ignored_invalid"], 1)
         self.assertEqual(result["run"]["triage"]["dropped_by_budget"], 0)
         validate_report(result["report"], self.catalog)
-        self.assertEqual(verify_git_evidence(result["report"], self.catalog, self.repo), 1)
+        self.assertEqual(verify_repo_report(result["report"], self.catalog, self.repo), 1)
 
         # Stage 2 deve conter apenas o arquivo selecionado pela triagem.
         stage2_payload = json.loads(calls[1]["request"]["messages"][1]["content"])

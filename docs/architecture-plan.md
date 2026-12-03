@@ -26,7 +26,7 @@ Diagrama atual: `docs/architecture-current.d2` (`docs/architecture-current.svg`)
 | **Interface & Entrega** | `web/`, `Dockerfile`, `docker-compose.yml` | Demo React minimalista (dark mode) compilada em `web/dist/` e servida pelo FastAPI na porta `8000`. |
 | **HTTP & Isolamento** | `src/extract_repo_skills/api.py`, `worker.py` | Validação Pydantic estrita, semáforo de concorrência, subprocesso descartável por análise, deadline total e `/metadata`. |
 | **Orquestração** | `repository_analysis.py` | Resolução de `skill` no catálogo/grafo e despacho entre `mode="artifacts"` e `mode="agent"`. |
-| **Camada Git** | `repository.py`, `git_evidence.py` | `GitRepositoryReader` (`Pygit2Reader`), fetch bare temporário sem checkout/execução, diffs C Git (Myers/no-renames), verificação determinística de autoria e `changed_lines`. |
+| **Camada Git** | `repository.py` | `GitRepositoryReader` (`Pygit2Reader`), fetch bare temporário sem checkout/execução, diffs C Git (Myers/no-renames), verificação determinística de autoria e `changed_lines`. |
 | **Caminho `artifacts`** | `artifacts.py`, `static_metrics.py`, `triage.py` | Coleta dos 5 artefatos (`git-log`, `git-diff`, `languages` Pygments+`cloc`, `project-context`, `contribution-context` + Lizard) e triagem em dois estágios quando acima do orçamento. |
 | **Caminho `agent`** | `agent.py`, `agent_tools.py` | `AgentGitToolbox` (leitura lazy + 6 tools read-only + `submit_assessments` com hints de `valid_changed_lines` + fallback de parser unified diff) e loop com teto de turnos. |
 | **Catálogo & Contratos** | `contracts.py`, `roadmap_catalog.py`, `catalogs/` | Validação estrita de catálogos, relatórios v1/v2 e carga dos roadmaps do `roadmap.sh`. |

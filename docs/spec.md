@@ -14,10 +14,10 @@ Project scope note (see `AGENTS.md`):
   preparation, bounded Git evidence collection, catalog scoping, and
   deterministic citation verification.
 - Provider inference (`deepseek_provider.py`), two-stage triage (`triage.py`),
-  bounded agentic tool-calling (`agent.py` / `agent_tools.py`), the single-commit
-  CLI, and the demo web UI (`web/`) are implemented in this repository for
-  end-to-end validation and demonstration; final inference ownership belongs to
-  the separate consumer project once split.
+  bounded agentic tool-calling (`agent.py` / `agent_tools.py`), and the demo web
+  UI (`web/`) are implemented in this repository for end-to-end validation and
+  demonstration; final inference ownership belongs to the separate consumer
+  project once split.
 - Course syllabi and proficiency levels are out of scope. Absence of supported
   assessments never establishes that a contributor lacks a skill.
 
@@ -210,12 +210,6 @@ provenance; it does **not** certify semantic correctness, so
 - `Dockerfile` (multi-stage: `node:22-alpine` → `python:3.14-slim` with `git`,
   `cloc`, `uv`, non-root `appuser`) and `docker-compose.yml` package FastAPI and
   `web/dist` into a single container listening on port `8000`.
-
-## Legacy CLI
-
-The single-contribution CLI (`analyze`, `analyze-commit`, `catalog`,
-`validate-report`) and version-1 report compatibility remain supported as debug
-and offline verification tools.
 
 ## Next Milestones
 
