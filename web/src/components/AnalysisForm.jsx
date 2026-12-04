@@ -142,22 +142,6 @@ export default function AnalysisForm({
         {showAdvanced && (
           <div className="advanced-box">
             <div className="field">
-              <label className="field-label" htmlFor="select-mode">
-                <span>Modo</span>
-              </label>
-              <select
-                id="select-mode"
-                className="select-input"
-                value={form.mode}
-                onChange={(e) => onChange("mode", e.target.value)}
-                disabled={loading}
-              >
-                <option value="agent">agent</option>
-                <option value="artifacts">artifacts</option>
-              </select>
-            </div>
-
-            <div className="field">
               <label className="field-label" htmlFor="input-ref">
                 <span>Referência (ref)</span>
               </label>
@@ -200,7 +184,7 @@ export default function AnalysisForm({
                 max={32}
                 value={form.maxTurns}
                 onChange={(e) => onChange("maxTurns", e.target.value)}
-                disabled={loading || form.mode !== "agent"}
+                disabled={loading}
               />
             </div>
           </div>

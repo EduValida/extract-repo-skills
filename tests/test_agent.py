@@ -4,16 +4,17 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
+from git_fixture import GitRepositoryFixture, verify_repo_report
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
 from extract_repo_skills.agent import AGENT_PROMPT_VERSION
-from extract_repo_skills.agent_tools import AgentGitToolbox, _parse_unified_diff_fallback
+from extract_repo_skills.agent_tools import (
+    AgentGitToolbox,
+    _parse_unified_diff_fallback,
+)
 from extract_repo_skills.api import create_app
-from extract_repo_skills.artifacts import CollectionLimits
 from extract_repo_skills.contracts import validate_report
-from extract_repo_skills.git_evidence import verify_git_evidence
-from extract_repo_skills.repository import AnalysisError, Pygit2Reader
+from extract_repo_skills.repository import AnalysisError, CollectionLimits, Pygit2Reader
 from extract_repo_skills.repository_analysis import (
     RepositoryAnalysisRequest,
     ServiceSettings,
@@ -61,7 +62,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
             [self.email],
             "HEAD",
             50,
-            CollectionLimits(max_changed_files=10),
+            CollectionLimits(),
             self.catalog,
         )
         commits_page = toolbox.list_commits(offset=0, limit=10)
@@ -184,7 +185,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
             )
 
         result = analyze_repository(
-            RepositoryAnalysisRequest("local:fixture", [self.email], "css", mode="agent", max_turns=5),
+            RepositoryAnalysisRequest("local:fixture", [self.email], "css", max_turns=5),
             self.settings,
             Path(self.temp.name),
             agent_chat=fake_chat,
@@ -199,7 +200,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
         self.assertEqual(result["run"]["agent"]["validation_retries"], 1)
         self.assertEqual(result["run"]["agent"]["verified_citations"], 1)
         validate_report(result["report"], self.catalog)
-        self.assertEqual(verify_git_evidence(result["report"], self.catalog, self.repo), 1)
+        self.assertEqual(verify_repo_report(result["report"], self.catalog, self.repo), 1)
 
     def test_agent_rejects_invented_skill_and_fails_502_when_turns_exhausted(self):
         def always_invented(messages, tools, model, *, max_output_tokens=8_000, tool_choice="auto"):
@@ -222,7 +223,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
 
         with self.assertRaises(AnalysisError) as caught:
             analyze_repository(
-                RepositoryAnalysisRequest("local:fixture", [self.email], "css", mode="agent", max_turns=2),
+                RepositoryAnalysisRequest("local:fixture", [self.email], "css", max_turns=2),
                 self.settings,
                 Path(self.temp.name),
                 agent_chat=always_invented,
@@ -270,7 +271,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
     def test_agent_dry_run_and_no_eligible_commits_skip_llm(self):
         chat_fn = Mock()
         preview = analyze_repository(
-            RepositoryAnalysisRequest("local:fixture", [self.email], "css", mode="agent", dry_run=True),
+            RepositoryAnalysisRequest("local:fixture", [self.email], "css", dry_run=True),
             self.settings,
             Path(self.temp.name),
             agent_chat=chat_fn,
@@ -281,7 +282,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
         chat_fn.assert_not_called()
 
         empty = analyze_repository(
-            RepositoryAnalysisRequest("local:fixture", ["absent@example.invalid"], "css", mode="agent"),
+            RepositoryAnalysisRequest("local:fixture", ["absent@example.invalid"], "css"),
             self.settings,
             Path(self.temp.name),
             agent_chat=chat_fn,
@@ -306,7 +307,6 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
                     "repository": "local:fixture",
                     "user": {"emails": [self.email]},
                     "skill": "css",
-                    "mode": "agent",
                     "max_turns": 6,
                     "dry_run": True,
                 },
@@ -314,7 +314,7 @@ class AgenticToolsTests(GitRepositoryFixture, unittest.TestCase):
             self.assertEqual(ok_resp.status_code, 200, ok_resp.text)
             self.assertEqual(ok_resp.json()["prepared"]["mode"], "agent")
 
-            for bad_extra in ({"mode": "unknown"}, {"max_turns": 0}, {"max_turns": 99}):
+            for bad_extra in ({"mode": "artifacts"}, {"mode": "agent"}, {"max_turns": 0}, {"max_turns": 99}):
                 resp = client.post(
                     "/analyses",
                     json={

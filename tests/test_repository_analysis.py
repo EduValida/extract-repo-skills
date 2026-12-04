@@ -6,20 +6,14 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from git_fixture import GitRepositoryFixture, verify_repo_report
 from test_contracts import CATALOG_PATH
-from test_git_evidence import GitRepositoryFixture
 
-from extract_repo_skills.artifacts import (
-    ARTIFACT_NAMES,
-    CollectionLimits,
-    collect_bundle,
-    digest,
-)
+from extract_repo_skills.agent_tools import AgentGitToolbox
 from extract_repo_skills.contracts import ValidationError, validate_report
-from extract_repo_skills.contributions import collect_commit
-from extract_repo_skills.git_evidence import verify_git_evidence
 from extract_repo_skills.repository import (
     AnalysisError,
+    CollectionLimits,
     Pygit2Reader,
     open_repository,
     validate_remote,
@@ -28,9 +22,30 @@ from extract_repo_skills.repository_analysis import (
     RepositoryAnalysisRequest,
     ServiceSettings,
     analyze_repository,
-    prepare_repository_analysis,
-    validate_repository_assessment,
 )
+
+
+def _submit_chat(assessments):
+    def fake_chat(messages, tools, model, *, max_output_tokens=8_000, tool_choice="auto"):
+        return (
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {
+                            "name": "submit_assessments",
+                            "arguments": json.dumps({"assessments": assessments}),
+                        },
+                    }
+                ],
+            },
+            {"provider": "fake", "requested_model": model, "usage": None},
+        )
+
+    return fake_chat
 
 
 class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
@@ -44,17 +59,18 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         self.reader = Pygit2Reader(self.repo)
         self.addCleanup(self.reader.close)
 
-    def bundle(self, **options):
-        return collect_bundle(
-            self.reader,
-            "local:fixture",
+    def toolbox(self, **options):
+        return AgentGitToolbox(
+            options.pop("reader", self.reader),
+            options.pop("repository", "local:fixture"),
             options.pop("emails", [self.email]),
             options.pop("ref", "HEAD"),
             options.pop("max_commits", 50),
             options.pop("limits", CollectionLimits()),
+            self.catalog,
         )
 
-    def analyze(self, provider=None, **options):
+    def analyze(self, agent_chat=None, **options):
         return analyze_repository(
             RepositoryAnalysisRequest(
                 "local:fixture",
@@ -64,39 +80,33 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
             ),
             self.settings,
             Path(self.temp.name),
-            provider=provider,
+            agent_chat=agent_chat,
         )
 
-    def test_preview_has_exactly_five_reproducible_artifacts_and_no_worktree_content(
-        self,
-    ):
+    def test_preview_is_reproducible_and_never_includes_worktree_content(self):
         self.write("README.md", "PRIVATE UNCOMMITTED DATA\n")
         self.write("untracked.py", "PRIVATE UNTRACKED DATA\n")
         first = self.analyze(dry_run=True)
         second = self.analyze(dry_run=True)
         self.assertEqual(first, second)
-        self.assertEqual(set(first["bundle"]["artifacts"]), set(ARTIFACT_NAMES))
+        self.assertEqual(first["status"], "preview")
+        self.assertEqual(first["prepared"]["mode"], "agent")
         self.assertNotIn("PRIVATE", json.dumps(first))
-        for name, value in first["bundle"]["artifacts"].items():
-            self.assertEqual(
-                first["bundle"]["manifest"]["artifact_sha256"][name], digest(value)
-            )
-        payload = json.loads(first["prepared"]["request"]["messages"][1]["content"])
-        self.assertEqual(payload["bundle"], first["bundle"])
 
-    def test_diff_citations_match_existing_policy_including_root_and_deletion(self):
-        for item in self.bundle()["artifacts"]["git-diff.json"]["commits"]:
-            legacy = collect_commit(self.repo, item["commit"], self.email)
-            self.assertEqual(item["files"], json.loads(json.dumps(legacy["files"])))
+    def test_diff_citations_handle_root_edit_and_deletion(self):
+        tb = self.toolbox()
+        root_diff = tb.get_file_diff(self.root_commit, "style.css")
+        self.assertEqual(root_diff["changed_lines"], {"before": [], "after": [[1, 4]]})
+        edit_diff = tb.get_file_diff(self.commit, "style.css")
+        self.assertEqual(
+            edit_diff["changed_lines"], {"before": [[3, 3]], "after": [[3, 6]]}
+        )
         self.git("rm", "-q", "style.css")
         self.git("commit", "-q", "-m", "Remove stylesheet")
         deleted = self.git("rev-parse", "HEAD")
-        files = next(
-            item["files"]
-            for item in self.bundle()["artifacts"]["git-diff.json"]["commits"]
-            if item["commit"] == deleted
-        )
-        self.assertEqual(files[0]["changed_lines"], {"before": [[1, 7]], "after": []})
+        tb2 = self.toolbox()
+        del_diff = tb2.get_file_diff(deleted, "style.css")
+        self.assertEqual(del_diff["changed_lines"], {"before": [[1, 7]], "after": []})
 
     def test_multi_email_attribution_excludes_other_authors_and_other_branches(self):
         self.git("config", "user.email", "work@example.invalid")
@@ -115,53 +125,42 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-q", "-m", "Unmerged work")
         feature = self.git("rev-parse", "HEAD")
-        bundle = self.bundle(emails=[self.email, "work@example.invalid"], ref="main")
-        selected = bundle["manifest"]["selection"]["selected"]
+
+        tb = self.toolbox(emails=[self.email, "work@example.invalid"], ref="main")
+        selected = tb.selection["selected"]
         self.assertIn(work, [item["commit"] for item in selected])
         self.assertNotIn(other, [item["commit"] for item in selected])
         self.assertNotIn(feature, [item["commit"] for item in selected])
-        prepared = prepare_repository_analysis(bundle, self.catalog, 60_000)
-        output = {
-            "assessments": [
-                {
-                    "decision": "catalog_gap",
-                    "skill_id": None,
-                    "rationale": "Contribution outside this reference subset",
-                    "evidence": [
-                        {
-                            "commit": work,
-                            "path": "work.css",
-                            "side": "after",
-                            "start_line": 1,
-                            "end_line": 1,
-                        }
-                    ],
-                }
-            ]
-        }
-        report = validate_repository_assessment(
-            output, prepared, self.catalog, self.reader
-        )
-        self.assertEqual(verify_git_evidence(report, self.catalog, self.repo), 1)
+        assessments = [
+            {
+                "decision": "catalog_gap",
+                "skill_id": None,
+                "rationale": "Contribution outside this reference subset",
+                "evidence": [
+                    {
+                        "commit": work,
+                        "path": "work.css",
+                        "side": "after",
+                        "start_line": 1,
+                        "end_line": 1,
+                    }
+                ],
+            }
+        ]
+        res = tb.submit_assessments(assessments)
+        self.assertTrue(res["accepted"])
+        self.assertEqual(verify_repo_report(tb.accepted_report, self.catalog, self.repo), 1)
 
     def test_commit_limit_is_explicit_and_uses_author_date_then_sha(self):
-        bundle = self.bundle(max_commits=1)
-        selection = bundle["manifest"]["selection"]
-        expected = min(
-            self.reader.history(self.commit, 100),
-            key=lambda item: (-item["author"]["timestamp"], item["commit"]),
-        )["commit"]
+        tb = self.toolbox(max_commits=1)
+        selection = tb.selection
+        _, matching = self.reader.author_history(self.commit, [self.email])
+        expected = matching[0]["commit"]
         self.assertEqual(selection["selected"][0]["commit"], expected)
         self.assertEqual(selection["omitted_by_commit_limit"], 1)
         self.assertFalse(selection["coverage_complete"])
 
-    def test_coauthors_merges_empty_and_binary_commits_have_explicit_exclusions(self):
-        self.git("commit", "--allow-empty", "-q", "-m", "Empty")
-        empty = self.git("rev-parse", "HEAD")
-        (self.repo / "binary.bin").write_bytes(b"\0binary")
-        self.git("add", ".")
-        self.git("commit", "-q", "-m", "Binary")
-        binary = self.git("rev-parse", "HEAD")
+    def test_coauthors_and_merges_have_explicit_exclusions(self):
         self.write("coauthor.css", "body { color: red; }\n")
         self.git("add", ".")
         self.git(
@@ -182,65 +181,16 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
             "Merge",
         )
         self.git("update-ref", "HEAD", merge)
-        selection = self.bundle()["manifest"]["selection"]
+        selection = self.toolbox().selection
         reasons = {item["commit"]: item["reason"] for item in selection["excluded"]}
         self.assertEqual(
             reasons,
             {
-                empty: "empty_commit",
-                binary: "non_text_file",
                 coauthor: "coauthor_requires_review",
                 merge: "merge_requires_review",
             },
         )
         self.assertFalse(selection["coverage_complete"])
-
-    def test_symlinks_and_mode_only_changes_require_review(self):
-        (self.repo / "link.css").symlink_to("style.css")
-        self.git("add", ".")
-        self.git("commit", "-q", "-m", "Add link")
-        symlink = self.git("rev-parse", "HEAD")
-        self.git("update-index", "--chmod=+x", "style.css")
-        self.git("commit", "-q", "-m", "Mode only")
-        mode = self.git("rev-parse", "HEAD")
-        reasons = {
-            item["commit"]: item["reason"]
-            for item in self.bundle()["manifest"]["selection"]["excluded"]
-        }
-        self.assertEqual(reasons[symlink], "non_regular_file")
-        self.assertEqual(reasons[mode], "no_citable_changes")
-
-    def test_language_percentages_use_bytes_and_separate_touched_files(self):
-        self.git("config", "user.email", "other@example.invalid")
-        (self.repo / "vendor").mkdir()
-        self.write("vendor/copied.py", "print('vendored')\n")
-        self.write("main.py", "print('application')\n")
-        self.write("pyproject.toml", "[project]\nname = 'fixture'\n")
-        self.git("add", ".")
-        self.git("commit", "-q", "-m", "Project context")
-        bundle = self.bundle()
-        languages = bundle["artifacts"]["languages.json"]
-        project = languages["project"]
-        self.assertAlmostEqual(
-            sum(item["percentage"] for item in project["languages"]), 100, places=5
-        )
-        self.assertIn("Python", [item["name"] for item in project["languages"]])
-        self.assertNotIn(
-            "Python",
-            [
-                item["name"]
-                for item in languages["contributor_touched_snapshot_files"]["languages"]
-            ],
-        )
-        self.assertIn(
-            {"path": "vendor/copied.py", "reason": "directory_policy", "bytes": 18},
-            languages["excluded"],
-        )
-        manifests = bundle["artifacts"]["project-context.json"]["manifests"]
-        self.assertEqual(manifests[0]["path"], "pyproject.toml")
-        self.assertEqual(
-            manifests[0]["snapshot"], bundle["manifest"]["reference"]["resolved"]
-        )
 
     def test_docs_only_in_python_project_cannot_cite_unchanged_python(self):
         self.write("main.py", "print('application')\n")
@@ -250,10 +200,9 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         self.write("README.md", "Clarified documentation\n")
         self.git("add", ".")
         self.git("commit", "-q", "-m", "Docs")
-        bundle = self.bundle(emails=["docs@example.invalid"])
-        prepared = prepare_repository_analysis(bundle, self.catalog, 60_000)
-        bad = {
-            "assessments": [
+        tb = self.toolbox(emails=["docs@example.invalid"])
+        res = tb.submit_assessments(
+            [
                 {
                     "decision": "catalog_gap",
                     "skill_id": None,
@@ -269,52 +218,42 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
                     ],
                 }
             ]
-        }
-        with self.assertRaisesRegex(ValidationError, "changed lines"):
-            validate_repository_assessment(bad, prepared, self.catalog, self.reader)
+        )
+        self.assertFalse(res["accepted"])
 
-    def test_provider_output_rejects_invented_skills_context_and_out_of_scope_commits(
-        self,
-    ):
-        prepared = prepare_repository_analysis(self.bundle(), self.catalog, 60_000)
+    def test_submission_rejects_invented_skills_context_and_out_of_scope_commits(self):
+        tb = self.toolbox()
         for skill_id, commit, path, line in (
             ("invented.skill", self.commit, "style.css", 5),
             ("css.media-queries", self.commit, "style.css", 2),
             ("css.media-queries", self.commit, "README.md", 1),
             ("css.media-queries", "f" * 40, "style.css", 5),
         ):
-            bad = copy.deepcopy({"assessments": self.report["assessments"]})
-            bad["assessments"][0]["skill_id"] = skill_id
-            bad["assessments"][0]["evidence"][0].update(
+            bad = copy.deepcopy(self.report["assessments"])
+            bad[0]["skill_id"] = skill_id
+            bad[0]["evidence"][0].update(
                 commit=commit, path=path, start_line=line, end_line=line
             )
-            with (
-                self.subTest(skill=skill_id, commit=commit, line=line),
-                self.assertRaises(ValidationError),
-            ):
-                validate_repository_assessment(bad, prepared, self.catalog, self.reader)
+            with self.subTest(skill=skill_id, commit=commit, line=line):
+                res = tb.submit_assessments(bad)
+                self.assertFalse(res["accepted"])
 
     def test_valid_assessment_records_v2_and_no_eligible_contribution_skips_llm(self):
-        provider = Mock(
-            return_value=(
-                {"assessments": self.report["assessments"]},
-                {"provider": "fake"},
-            )
-        )
-        result = self.analyze(provider)
+        chat_fn = Mock(side_effect=_submit_chat(self.report["assessments"]))
+        result = self.analyze(chat_fn)
         self.assertEqual(result["status"], "completed")
         validate_report(result["report"], self.catalog)
         self.assertEqual(result["report"]["schema_version"], 2)
         self.assertTrue(result["run"]["git_evidence_verified"])
-        provider.reset_mock()
-        empty = self.analyze(provider, emails=["absent@example.invalid"])
+        chat_fn.reset_mock()
+        empty = self.analyze(chat_fn, emails=["absent@example.invalid"])
         self.assertEqual(empty["status"], "no_eligible_contributions")
         self.assertEqual(empty["report"]["assessments"], [])
-        provider.assert_not_called()
+        chat_fn.assert_not_called()
         validate_report(empty["report"], self.catalog)
 
     def test_forged_coverage_is_rejected_even_without_citations(self):
-        result = self.analyze(Mock(return_value=({"assessments": []}, {})))
+        result = self.analyze(_submit_chat([]))
         report = result["report"]
         report["selection"].update(
             reachable_commits=1, matching_commits=1, considered_commits=1
@@ -322,7 +261,7 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         report["selection"]["selected"] = report["selection"]["selected"][:1]
         validate_report(report, self.catalog)
         with self.assertRaisesRegex(ValidationError, "coverage"):
-            verify_git_evidence(report, self.catalog, self.repo)
+            verify_repo_report(report, self.catalog, self.repo)
 
     def test_literal_unicode_paths_and_missing_final_newline_keep_citations(self):
         path = "styles à\t.css"
@@ -330,43 +269,24 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-q", "-m", "Literal path")
         commit = self.git("rev-parse", "HEAD")
-        bundle = self.bundle()
-        contribution = next(
-            item
-            for item in bundle["artifacts"]["git-diff.json"]["commits"]
-            if item["commit"] == commit
-        )
-        self.assertEqual(contribution["files"][0]["path"], path)
-        self.assertEqual(contribution["files"][0]["changed_lines"]["after"], [[1, 1]])
-        snippet = next(
-            item
-            for item in bundle["artifacts"]["contribution-context.json"]["entries"]
-            if item["commit"] == commit
-        )
-        self.assertEqual(snippet["snippets"][0]["text"], "body { display: grid; }")
+        tb = self.toolbox()
+        diff_res = tb.get_file_diff(commit, path)
+        self.assertEqual(diff_res["path"], path)
+        self.assertEqual(diff_res["changed_lines"]["after"], [[1, 1]])
+        ctx_res = tb.get_file_context(commit, path, "after", 1, 5)
+        self.assertIn("body { display: grid; }", ctx_res["content"])
 
-    def test_limits_fail_before_provider_call_and_never_truncate(self):
-        provider = Mock()
-        for limits in (
-            CollectionLimits(max_input_chars=100),
-            CollectionLimits(max_history=1),
-            CollectionLimits(max_blob_bytes=5),
-            CollectionLimits(max_tree_files=1),
-            CollectionLimits(max_changed_files=1),
-            CollectionLimits(max_snapshot_bytes=5),
-        ):
-            with (
-                self.subTest(limits=limits),
-                self.assertRaises(AnalysisError) as caught,
-            ):
-                analyze_repository(
-                    RepositoryAnalysisRequest("local:fixture", [self.email], "css"),
-                    replace(self.settings, limits=limits),
-                    Path(self.temp.name),
-                    provider=provider,
-                )
-            self.assertEqual(caught.exception.status, 413)
-        provider.assert_not_called()
+    def test_history_limit_fails_before_provider_call(self):
+        chat_fn = Mock()
+        with self.assertRaises(AnalysisError) as caught:
+            analyze_repository(
+                RepositoryAnalysisRequest("local:fixture", [self.email], "css"),
+                replace(self.settings, limits=CollectionLimits(max_history=1)),
+                Path(self.temp.name),
+                agent_chat=chat_fn,
+            )
+        self.assertEqual(caught.exception.status, 413)
+        chat_fn.assert_not_called()
 
     def test_shallow_history_and_invalid_ref_are_rejected(self):
         shallow = Path(self.temp.name) / "shallow"
@@ -374,7 +294,7 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
         with self.assertRaisesRegex(AnalysisError, "complete history"):
             Pygit2Reader(shallow)
         with self.assertRaisesRegex(AnalysisError, "resolve"):
-            self.bundle(ref="missing")
+            self.toolbox(ref="missing")
 
     def test_generic_remote_fetch_uses_git_transport_and_works_with_bare_objects(self):
         # Simulate only the network transport using real local Git objects. No
@@ -407,17 +327,14 @@ class RepositoryAnalysisTests(GitRepositoryFixture, unittest.TestCase):
                 Path(self.temp.name),
             ) as reader,
         ):
-            remote = collect_bundle(
-                reader,
-                "https://git.example.org/team/project.git",
-                [self.email],
-                "HEAD",
-                50,
-                CollectionLimits(),
+            remote_tb = self.toolbox(
+                reader=reader,
+                repository="https://git.example.org/team/project.git",
             )
+            remote_diff = remote_tb.get_file_diff(self.commit, "style.css")
         self.assertEqual(
-            remote["artifacts"]["git-diff.json"],
-            self.bundle()["artifacts"]["git-diff.json"],
+            remote_diff["changed_lines"],
+            self.toolbox().get_file_diff(self.commit, "style.css")["changed_lines"],
         )
         self.assertFalse(
             (Path(self.temp.name) / "repository.git" / "style.css").exists()

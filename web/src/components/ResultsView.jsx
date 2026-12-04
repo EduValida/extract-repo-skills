@@ -51,7 +51,6 @@ export default function ResultsView({ result, requestMeta, elapsedMs, isSample }
   const report = result?.report || null;
   const run = result?.run || null;
   const prepared = result?.prepared || null;
-  const bundle = result?.bundle || null;
 
   const assessments = report?.assessments || [];
   const toolCalls = run?.agent?.tool_calls || [];
@@ -102,9 +101,8 @@ export default function ResultsView({ result, requestMeta, elapsedMs, isSample }
     URL.revokeObjectURL(url);
   };
 
-  // Extract context/selection from either report, prepared.report_context, or bundle.manifest
-  const reportCtx =
-    report || prepared?.report_context || bundle?.manifest || null;
+  // Extract context/selection from either report or prepared.report_context
+  const reportCtx = report || prepared?.report_context || null;
   const selection = reportCtx?.selection || null;
   const reference = reportCtx?.reference || null;
   const catalog = reportCtx?.catalog || run?.catalog || null;
@@ -174,9 +172,7 @@ export default function ResultsView({ result, requestMeta, elapsedMs, isSample }
           <span className="kpi-value">
             {run?.agent?.used
               ? `${run.agent.turns}/${run.agent.max_turns || 16}`
-              : prepared?.mode === "agent"
-                ? `0/${prepared.max_turns || 16}`
-                : "Estático"}
+              : `0/${prepared?.max_turns || 16}`}
           </span>
           <span className="kpi-sub">
             {run?.agent?.used
@@ -185,9 +181,7 @@ export default function ResultsView({ result, requestMeta, elapsedMs, isSample }
                 )} tokens`
               : prepared?.tools
                 ? `${prepared.tools.length} tools Git read-only prontas`
-                : run?.triage?.used
-                  ? "Triagem em dois estágios"
-                  : "Pacote de 5 artefatos"}
+                : "Sem chamadas ao agente"}
           </span>
         </div>
       </div>

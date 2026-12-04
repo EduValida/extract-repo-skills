@@ -10,10 +10,9 @@ Diagrama atual: `docs/architecture-current.d2` (`docs/architecture-current.svg`)
 - **Implementado:**
   - Leitor Git read-only independente de hospedagem (`pygit2` + C Git diff, `repository.py`).
   - Catálogo versionado + 95 grafos e roadmaps extraídos do `roadmap.sh` (`catalogs/graphs/`, `catalogs/roadmaps/`, `contracts.py`, `roadmap_catalog.py`).
-  - **Modo `artifacts` (`artifacts.py` + `triage.py`):** 5 artefatos estáticos + manifesto + fallback automático para **triagem em dois estágios** quando o bundle excede `max_input_chars`.
-  - **Modo `agent` (`agent.py` + `agent_tools.py`):** leitura Git *lazy* sob demanda (até 100k commits filtrados por autor) + 6 tools read-only + `submit_assessments` com verificação determinística no Git e autocorreção (`max_turns=16`).
+  - **Execução agêntica limitada (`agent.py` + `agent_tools.py`):** leitura Git *lazy* sob demanda (até 100k commits filtrados por autor) + 6 tools read-only + `submit_assessments` com verificação determinística no Git e autocorreção (`max_turns=16`).
   - **API FastAPI unificada (`api.py` + `worker.py`):** processos isolados por análise, `GET /health`, `GET /metadata`, `POST /analyses`, servindo também a interface web React (`web/dist/`) na porta `8000`.
-  - **Empacotamento Docker multi-stage (`Dockerfile`, `docker-compose.yml`):** build do React em Node 22 Alpine → runtime Python 3.14 slim non-root com `git`, `cloc` e `uv`.
+  - **Empacotamento Docker multi-stage (`Dockerfile`, `docker-compose.yml`):** build do React em Node 22 Alpine → runtime Python 3.14 slim non-root com `git` e `uv`.
 - **Planejado (Fase 2 / Separação de escopo):**
   - Separar a inferência/avaliação final (`deepseek_provider.py`, relatórios finais) para o projeto consumidor, tornando o pacote de preparação local versionado a saída primária deste módulo.
   - Recuperação de candidatos baseada em grafo versionado + registro estruturado de evidências.
@@ -25,12 +24,11 @@ Diagrama atual: `docs/architecture-current.d2` (`docs/architecture-current.svg`)
 | --- | --- | --- |
 | **Interface & Entrega** | `web/`, `Dockerfile`, `docker-compose.yml` | Demo React minimalista (dark mode) compilada em `web/dist/` e servida pelo FastAPI na porta `8000`. |
 | **HTTP & Isolamento** | `src/extract_repo_skills/api.py`, `worker.py` | Validação Pydantic estrita, semáforo de concorrência, subprocesso descartável por análise, deadline total e `/metadata`. |
-| **Orquestração** | `repository_analysis.py` | Resolução de `skill` no catálogo/grafo e despacho entre `mode="artifacts"` e `mode="agent"`. |
-| **Camada Git** | `repository.py`, `git_evidence.py` | `GitRepositoryReader` (`Pygit2Reader`), fetch bare temporário sem checkout/execução, diffs C Git (Myers/no-renames), verificação determinística de autoria e `changed_lines`. |
-| **Caminho `artifacts`** | `artifacts.py`, `static_metrics.py`, `triage.py` | Coleta dos 5 artefatos (`git-log`, `git-diff`, `languages` Pygments+`cloc`, `project-context`, `contribution-context` + Lizard) e triagem em dois estágios quando acima do orçamento. |
-| **Caminho `agent`** | `agent.py`, `agent_tools.py` | `AgentGitToolbox` (leitura lazy + 6 tools read-only + `submit_assessments` com hints de `valid_changed_lines` + fallback de parser unified diff) e loop com teto de turnos. |
+| **Orquestração** | `repository_analysis.py` | Resolução de `skill` no catálogo/grafo, verificação determinística de evidências e despacho do loop agêntico. |
+| **Camada Git** | `repository.py`, `static_metrics.py` | `GitRepositoryReader` (`Pygit2Reader`), fetch bare temporário sem checkout/execução, diffs C Git (Myers/no-renames) e métricas Lizard sob demanda. |
+| **Loop Agêntico** | `agent.py`, `agent_tools.py` | `AgentGitToolbox` (leitura lazy + 6 tools read-only + `submit_assessments` com hints de `valid_changed_lines` + fallback de parser unified diff) e loop com teto de turnos. |
 | **Catálogo & Contratos** | `contracts.py`, `roadmap_catalog.py`, `catalogs/` | Validação estrita de catálogos, relatórios v1/v2 e carga dos roadmaps do `roadmap.sh`. |
-| **Adaptador LLM (legado/demo)** | `deepseek_provider.py`, `analysis.py` | Chamadas JSON mode e tool calling (OpenAI-compatible DeepSeek) para validação ponta a ponta; responsabilidade futura do projeto consumidor. |
+| **Adaptador LLM (legado/demo)** | `deepseek_provider.py` | Chamadas tool calling (OpenAI-compatible DeepSeek) para validação ponta a ponta; responsabilidade futura do projeto consumidor. |
 
 ## Fluxo de Execução Atual
 
@@ -39,23 +37,14 @@ Cliente (Web UI / HTTP)
   └─> FastAPI (api.py) ──> Subprocesso isolado (worker.py)
         ├─> resolve_skill_catalog(skill)  [catalogs/ + roadmap-starter.json]
         ├─> open_repository(local | https/ssh bare temporário)
-        │
-        ├─[mode = "artifacts"]
-        │    ├─> collect_bundle() -> 5 artefatos + manifesto
-        │    ├─> cabe em max_input_chars?
-        │    │     ├─ sim -> prepare_repository_analysis (repository-artifacts-v2)
-        │    │     └─ não -> build_triage_index -> Estágio 1 -> bundle focado (repository-triage-v1)
-        │    └─> dry_run? preview : assess() -> verify_repository_evidence()
-        │
-        └─[mode = "agent"]
-             ├─> AgentGitToolbox (author_history lazy até 100k commits, sem pré-materializar bundle)
-             ├─> dry_run? prepare_agent_session() -> preview
-             └─> run_agent_analysis() (até max_turns=16, repository-agent-v1)
-                   ├─> 6 tools read-only: list_commits, list_commit_files, get_file_diff,
-                   │                      get_file_context, list_repo_files, read_repo_file
-                   └─> submit_assessments -> verificação determinística no Git
-                         ├─ erro -> retorna erros agrupados + valid_changed_lines (autocorreção)
-                         └─ ok   -> relatório v2 verificado + run.agent
+        ├─> AgentGitToolbox (author_history lazy até 100k commits)
+        ├─> dry_run? prepare_agent_session() -> preview
+        └─> run_agent_analysis() (até max_turns=16, repository-agent-v1)
+              ├─> 6 tools read-only: list_commits, list_commit_files, get_file_diff,
+              │                      get_file_context, list_repo_files, read_repo_file
+              └─> submit_assessments -> verificação determinística no Git
+                    ├─ erro -> retorna erros agrupados + valid_changed_lines (autocorreção)
+                    └─ ok   -> relatório v2 verificado + run.agent
 ```
 
 ## Princípios Invioláveis

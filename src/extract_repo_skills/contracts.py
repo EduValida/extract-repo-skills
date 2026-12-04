@@ -101,13 +101,20 @@ def validate_catalog(catalog: dict) -> dict:
     return catalog
 
 
+def canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
 def catalog_identity(catalog: dict) -> dict:
     validate_catalog(catalog)
-    canonical = json.dumps(catalog, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return {
         "id": catalog["id"],
         "version": catalog["version"],
-        "sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "sha256": digest(catalog),
     }
 
 

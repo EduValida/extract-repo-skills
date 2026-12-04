@@ -5,9 +5,8 @@ from pathlib import PurePosixPath
 
 import pygit2
 
-from .artifacts import CollectionLimits, _ranges, _regular, _text
 from .contracts import ValidationError, catalog_identity, validate_report
-from .repository import AnalysisError, GitRepositoryReader
+from .repository import AnalysisError, CollectionLimits, GitRepositoryReader
 from .static_metrics import lizard_change
 
 MAX_DIFF_CHARS = 16_000
@@ -18,6 +17,29 @@ MAX_TREE_PATHS_LIMIT = 100
 MAX_TOOL_OUTPUT_CHARS = 24_000
 
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def _regular(entry) -> bool:
+    return entry.mode in (0o100644, 0o100755)
+
+
+def _text(data: bytes) -> str | None:
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _ranges(lines: list[int]) -> list[list[int]]:
+    result = []
+    for number in sorted(set(lines)):
+        if result and number == result[-1][1] + 1:
+            result[-1][1] = number
+        else:
+            result.append([number, number])
+    return result
 
 
 def _validate_relative_path(path: object) -> str:
@@ -307,10 +329,8 @@ class AgentGitToolbox:
         )
 
         self.resolved_sha = reader.resolve(ref)
-        # No modo lazy, escaneia até max(max_history, 100_000) commits filtrando por autor.
-        max_scan = max(limits.max_history, 100_000)
         reachable, matching = reader.author_history(
-            self.resolved_sha, self.emails, max_scan=max_scan
+            self.resolved_sha, self.emails, max_scan=limits.max_history
         )
         considered = matching[:max_commits]
         self.selected_commits: list[dict] = []
